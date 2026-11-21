@@ -1,80 +1,102 @@
 "use client";
 
 import * as React from "react";
-import Link from "next/link";
 import { Pencil, Plus } from "lucide-react";
+import { ApiImage } from "@/components/admin/api-image";
+import { ApiView } from "@/components/admin/api-state";
 import { DataTable, type Column } from "@/components/admin/data-table";
 import { Field } from "@/components/admin/field";
 import { ClearFilters, FilterSelect, SearchField, Toolbar } from "@/components/admin/filters";
-import { Card, DemoNotice, InlineAlert, NeedsClarification, PageHeader, StatusBadge } from "@/components/admin/primitives";
+import { Card, InlineAlert, PageHeader, StatusBadge } from "@/components/admin/primitives";
 import { useAdmin } from "@/components/admin/use-admin";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input, Textarea } from "@/components/ui/input";
+import { categoriesApi } from "@/lib/api/admin";
+import { errorMessage } from "@/lib/api/client";
+import { useApi } from "@/lib/api/hooks";
+import type { Category, CategoryInput } from "@/lib/api/types";
 import { formatDate } from "@/lib/format";
-import { saveCategory, setCategoryStatus } from "@/lib/mock/actions";
 import { statusOptions } from "@/lib/status";
 import { matchesSearch } from "@/lib/table";
-import type { Category } from "@/lib/types";
 
 export function CategoriesView() {
-  const { db, run, confirm, confirmDialog, toast } = useAdmin();
+  const { attempt, confirm, confirmDialog, toast } = useAdmin();
   const [query, setQuery] = React.useState("");
   const [status, setStatus] = React.useState("");
   const [linkedFilter, setLinkedFilter] = React.useState("");
-  const [pending, setPending] = React.useState("");
   const [editing, setEditing] = React.useState<Category | "new" | null>(null);
+  const list = useApi(() => categoriesApi.list(), []);
+  const categories = list.data ?? [];
 
-  const linked = (id: string) => db.products.filter((p) => p.categoryId === id);
-  const rows = db.categories.filter((c) => {
-    const products = linked(c.id);
-    if (linkedFilter === "with" && !products.length) return false;
-    if (linkedFilter === "none" && products.length) return false;
-    const hasPending = products.some((p) => p.approvalStatus === "pending");
-    if (pending === "yes" && !hasPending) return false;
-    if (pending === "no" && hasPending) return false;
+  const rows = categories.filter((c) => {
+    if (linkedFilter === "with" && !c.linked_products && !c.linked_bundles) return false;
+    if (linkedFilter === "none" && (c.linked_products || c.linked_bundles)) return false;
     return (!status || c.status === status) && matchesSearch(query, [c.name, c.slug, c.description]);
   });
 
   const toggle = (c: Category) => {
-    const products = linked(c.id);
-    const listed = products.filter((p) => p.approvalStatus === "approved" && p.listingStatus === "listed");
     if (c.status === "active") {
       confirm({
         title: `Deactivate “${c.name}”?`,
-        description: "The category will be marked Inactive in this demo.",
+        description: "The category stops showing on the storefront.",
         confirmLabel: "Deactivate category",
         tone: "danger",
-        details: products.length ? (
-          <div className="grid gap-3">
-            <InlineAlert tone="warning" title={`${products.length} product(s) are linked to this category (${listed.length} currently listed)`}>
-              <ul className="mt-1.5 list-disc pl-4 text-xs">
-                {products.slice(0, 6).map((p) => <li key={p.id}>{p.name} — {p.approvalStatus === "approved" ? p.listingStatus : p.approvalStatus}</li>)}
-                {products.length > 6 && <li>…and {products.length - 6} more</li>}
-              </ul>
+        details:
+          c.linked_products || c.linked_bundles ? (
+            <InlineAlert tone="warning" title={`${c.linked_products} product(s) and ${c.linked_bundles} bundle(s) are linked to this category`}>
+              Their own approval and listing are not changed. What deactivation should do to linked products is not specified yet (Q-CATEGORY).
             </InlineAlert>
-            <NeedsClarification refId="Q-CATEGORY">What deactivation does to linked products (hide them, block new listings, require reassignment) is not specified. This demo changes only the category&apos;s status; linked products are left as they are.</NeedsClarification>
-          </div>
-        ) : <InlineAlert tone="info">No products are linked to this category.</InlineAlert>,
-        onConfirm: () => run(setCategoryStatus, { categoryId: c.id, status: "inactive" }),
+          ) : (
+            <InlineAlert tone="info">No products or bundles are linked to this category.</InlineAlert>
+          ),
+        onConfirm: () => attempt(() => categoriesApi.setStatus(c.id, "inactive"), `“${c.name}” is inactive.`, list.reload),
       });
     } else {
-      confirm({ title: `Reactivate “${c.name}”?`, description: "The category will be marked Active again.", confirmLabel: "Reactivate", onConfirm: () => run(setCategoryStatus, { categoryId: c.id, status: "active" }) });
+      confirm({
+        title: `Reactivate “${c.name}”?`,
+        description: "The category shows on the storefront again.",
+        confirmLabel: "Reactivate",
+        onConfirm: () => attempt(() => categoriesApi.setStatus(c.id, "active"), `“${c.name}” is active again.`, list.reload),
+      });
     }
   };
 
   const columns: Column<Category>[] = [
-    { key: "name", header: "Category", sortValue: (c) => c.name, cell: (c) => <div><p className="font-medium">{c.name}</p><p className="text-xs text-muted-foreground">/{c.slug}</p></div> },
+    {
+      key: "name",
+      header: "Category",
+      sortValue: (c) => c.name,
+      cell: (c) => (
+        <div className="flex items-center gap-3">
+          <ApiImage src={c.image_src} alt="" className="size-10 shrink-0 rounded-lg border border-border" />
+          <div>
+            <p className="font-medium">{c.name}</p>
+            <p className="text-xs text-muted-foreground">/{c.slug}</p>
+          </div>
+        </div>
+      ),
+    },
     { key: "description", header: "Description", cell: (c) => <span className="line-clamp-2 max-w-sm text-muted-foreground">{c.description || "—"}</span> },
-    { key: "products", header: "Products", align: "right", sortValue: (c) => linked(c.id).length, cell: (c) => linked(c.id).length ? <Link href="/admin/products" className="text-primary hover:underline">{linked(c.id).length}</Link> : 0 },
-    { key: "created", header: "Created", sortValue: (c) => c.createdAt, cell: (c) => formatDate(c.createdAt) },
+    { key: "position", header: "Order", align: "right", sortValue: (c) => c.position, cell: (c) => c.position },
+    { key: "products", header: "Products", align: "right", sortValue: (c) => c.linked_products, cell: (c) => c.linked_products },
+    { key: "bundles", header: "Bundles", align: "right", sortValue: (c) => c.linked_bundles, cell: (c) => c.linked_bundles },
+    { key: "created", header: "Created", sortValue: (c) => c.created_at, cell: (c) => formatDate(c.created_at) },
     { key: "status", header: "Status", sortValue: (c) => c.status, cell: (c) => <StatusBadge domain="category" value={c.status} /> },
     {
-      key: "actions", header: "Actions", srOnlyHeader: true, align: "right",
+      key: "actions",
+      header: "Actions",
+      srOnlyHeader: true,
+      align: "right",
       cell: (c) => (
         <div className="flex justify-end gap-1.5">
-          <Button size="icon-sm" variant="ghost" onClick={() => setEditing(c)} aria-label={`Edit ${c.name}`}><Pencil /></Button>
-          <Button size="sm" variant={c.status === "active" ? "destructive" : "outline"} onClick={() => toggle(c)}>{c.status === "active" ? "Deactivate" : "Reactivate"}<span className="sr-only"> {c.name}</span></Button>
+          <Button size="icon-sm" variant="ghost" onClick={() => setEditing(c)} aria-label={`Edit ${c.name}`}>
+            <Pencil />
+          </Button>
+          <Button size="sm" variant={c.status === "active" ? "destructive" : "outline"} onClick={() => toggle(c)}>
+            {c.status === "active" ? "Deactivate" : "Reactivate"}
+            <span className="sr-only"> {c.name}</span>
+          </Button>
         </div>
       ),
     },
@@ -82,27 +104,42 @@ export function CategoriesView() {
 
   return (
     <>
-      <PageHeader title="Categories" description="Catalogue categories and the products linked to them." actions={<Button onClick={() => setEditing("new")}><Plus aria-hidden="true" />New category</Button>} />
-      <DemoNotice>Changes are saved only in this browser. Category deletion is not offered because its rules are not specified.</DemoNotice>
+      <PageHeader
+        title="Categories"
+        description="Storefront categories in display order, with the products and bundles linked to them. Deletion isn't offered because its rules aren't specified."
+        actions={
+          <Button onClick={() => setEditing("new")}>
+            <Plus aria-hidden="true" />
+            New category
+          </Button>
+        }
+      />
       <Card>
         <Toolbar>
-          <SearchField label="Search categories" placeholder="Name or description" value={query} onChange={setQuery} />
+          <SearchField label="Search categories" placeholder="Name, slug or description" value={query} onChange={setQuery} />
           <FilterSelect label="Status" value={status} onChange={setStatus} options={statusOptions("category")} />
-          <FilterSelect label="Linked products" value={linkedFilter} onChange={setLinkedFilter} options={[{ value: "with", label: "Has products" }, { value: "none", label: "No products" }]} allLabel="Any" />
-          <FilterSelect label="Pending approvals" value={pending} onChange={setPending} options={[{ value: "yes", label: "Has products awaiting review" }, { value: "no", label: "None awaiting review" }]} allLabel="Any" />
-          <ClearFilters active={Boolean(query || status || linkedFilter || pending)} onClear={() => { setQuery(""); setStatus(""); setLinkedFilter(""); setPending(""); }} />
+          <FilterSelect label="Linked products" value={linkedFilter} onChange={setLinkedFilter} options={[{ value: "with", label: "Has products or bundles" }, { value: "none", label: "Nothing linked" }]} allLabel="Any" />
+          <ClearFilters active={Boolean(query || status || linkedFilter)} onClear={() => { setQuery(""); setStatus(""); setLinkedFilter(""); }} />
         </Toolbar>
-        <DataTable caption="Categories" rows={rows} columns={columns} getRowId={(c) => c.id} initialSort={{ key: "name", direction: "asc" }} resetKey={`${query}|${status}|${linkedFilter}|${pending}`} minWidth={760} />
+        <ApiView state={list} label="Loading categories…">
+          {() => <DataTable caption="Categories" rows={rows} columns={columns} getRowId={(c) => c.id} initialSort={{ key: "position", direction: "asc" }} resetKey={`${query}|${status}|${linkedFilter}`} minWidth={860} />}
+        </ApiView>
       </Card>
       <Dialog open={editing !== null} onOpenChange={(o) => !o && setEditing(null)}>
         {editing !== null && (
           <CategoryForm
             key={editing === "new" ? "new" : editing.id}
             category={editing === "new" ? null : editing}
-            onSave={(input) => {
-              const result = run(saveCategory, input);
-              if (result.ok) { toast.success(result.message); setEditing(null); }
-              return result.ok ? null : result.error;
+            onSave={async (input) => {
+              try {
+                const saved = editing === "new" ? await categoriesApi.create(input) : await categoriesApi.update(editing.id, input);
+                toast.success(editing === "new" ? `Category “${saved.name}” created.` : `Category “${saved.name}” saved.`);
+                setEditing(null);
+                list.reload();
+                return null;
+              } catch (error) {
+                return errorMessage(error);
+              }
             }}
             onCancel={() => setEditing(null)}
           />
@@ -113,28 +150,52 @@ export function CategoriesView() {
   );
 }
 
-function CategoryForm({ category, onSave, onCancel }: { category: Category | null; onSave: (input: { id?: string; name: string; description: string }) => string | null; onCancel: () => void }) {
+function CategoryForm({ category, onSave, onCancel }: { category: Category | null; onSave: (input: CategoryInput) => Promise<string | null>; onCancel: () => void }) {
   const [name, setName] = React.useState(category?.name ?? "");
   const [description, setDescription] = React.useState(category?.description ?? "");
+  const [imageSrc, setImageSrc] = React.useState(category?.image_src ?? "");
+  const [imageAlt, setImageAlt] = React.useState(category?.image_alt ?? "");
   const [error, setError] = React.useState<string | null>(null);
-  const submit = (e: React.FormEvent) => {
+  const [saving, setSaving] = React.useState(false);
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     if (!name.trim()) return setError("Category name is required.");
-    if (name.trim().length > 40) return setError("Keep the name to 40 characters or fewer.");
-    setError(onSave({ id: category?.id, name, description }));
+    if (name.trim().length > 60) return setError("Keep the name to 60 characters or fewer.");
+    setSaving(true);
+    const input: CategoryInput = { name: name.trim(), description: description.trim() };
+    if (imageSrc.trim()) input.image_src = imageSrc.trim();
+    if (imageAlt.trim()) input.image_alt = imageAlt.trim();
+    setError(await onSave(input));
+    setSaving(false);
   };
   return (
     <DialogContent>
       <form onSubmit={submit} noValidate className="grid gap-4">
         <DialogHeader>
           <DialogTitle>{category ? `Edit ${category.name}` : "New category"}</DialogTitle>
-          <DialogDescription>Saved locally in this demo.</DialogDescription>
+          <DialogDescription>{category ? "Changes show on the storefront straight away." : "New categories are added at the end of the display order."}</DialogDescription>
         </DialogHeader>
-        <Field label="Name" required error={error}><Input value={name} onChange={(e) => { setName(e.target.value); setError(null); }} maxLength={60} placeholder="e.g. Leafy Greens" /></Field>
-        <Field label="Description" hint="Optional."><Textarea value={description} onChange={(e) => setDescription(e.target.value)} maxLength={200} placeholder="What belongs in this category (up to 200 characters)" /></Field>
+        {error && <InlineAlert tone="danger" title="Not saved">{error}</InlineAlert>}
+        <Field label="Name" required>
+          <Input value={name} onChange={(e) => { setName(e.target.value); setError(null); }} maxLength={60} placeholder="e.g. Leafy Greens" />
+        </Field>
+        <Field label="Description" hint="Optional, up to 200 characters.">
+          <Textarea value={description} onChange={(e) => setDescription(e.target.value)} maxLength={200} placeholder="What belongs in this category" />
+        </Field>
+        <Field label="Image URL" hint={category ? "Leave as is to keep the current image." : "Optional: a default image is used when left empty."}>
+          <Input value={imageSrc} onChange={(e) => setImageSrc(e.target.value)} maxLength={2048} placeholder="https://… or /images/…" />
+        </Field>
+        <Field label="Image description (alt text)" hint="Describe the image for screen readers.">
+          <Input value={imageAlt} onChange={(e) => setImageAlt(e.target.value)} maxLength={200} />
+        </Field>
         <DialogFooter>
-          <Button variant="outline" onClick={onCancel}>Cancel</Button>
-          <Button type="submit">{category ? "Save changes" : "Create category"}</Button>
+          <Button variant="outline" onClick={onCancel} disabled={saving}>
+            Cancel
+          </Button>
+          <Button type="submit" loading={saving}>
+            {category ? "Save changes" : "Create category"}
+          </Button>
         </DialogFooter>
       </form>
     </DialogContent>

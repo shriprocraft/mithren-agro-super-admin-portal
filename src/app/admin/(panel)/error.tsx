@@ -19,7 +19,7 @@ export default function PanelError({ error, reset }: { error: unknown; reset: ()
         <TriangleAlert className="size-6" aria-hidden="true" />
       </span>
       <h1 className="mt-4 text-xl font-semibold text-foreground">This page could not be displayed</h1>
-      <p className="mt-2 text-sm text-muted-foreground">Something went wrong while showing this section. Try again. If the demo data in this browser is damaged, resetting it restores the original demo records.</p>
+      <p className="mt-2 text-sm text-muted-foreground">Something went wrong while showing this section. Try again. If the investment demo data in this browser is damaged, resetting it restores the original demo records.</p>
       <div className="mt-6 flex flex-col justify-center gap-2 sm:flex-row">
         <Button onClick={reset}>Try again</Button>
         <Button

@@ -9,30 +9,53 @@ import { Dialog as DialogPrimitive } from "radix-ui";
 import { LoadingState } from "@/components/admin/primitives";
 import { ToastProvider, useToast } from "@/components/admin/toast";
 import { Button } from "@/components/ui/button";
-import { consumeExplicitSignOut, mockSignOut, useSession } from "@/lib/auth/session";
-import { recordSignIn } from "@/lib/mock/actions";
-import { useDemoDb, useRunAction } from "@/lib/store/demo-store";
+import { dashboardApi, refundsApi, supportApi } from "@/lib/api/admin";
+import { apiConfigured } from "@/lib/api/client";
+import { consumeExplicitSignOut, signOut, useSession } from "@/lib/auth/session";
+import { useDemoDb } from "@/lib/store/demo-store";
 import type { DemoDb } from "@/lib/types";
 import { BrandLogo } from "./brand-logo";
 import { SiteFooter } from "./site-footer";
 import { activeHref, breadcrumbsFor, findNavItem, NAV_GROUPS, type BadgeKey } from "./nav";
 
-function badgeCounts(db: DemoDb): Record<BadgeKey, number> {
+type LiveBadgeKey = "pendingSellers" | "pendingProducts" | "requestedRefunds" | "openTickets";
+type LiveCounts = Partial<Record<LiveBadgeKey, number>>;
+
+/** Marketplace badge counts from the API, refreshed on every navigation. A failed count just shows no badge. */
+function useLiveCounts(): LiveCounts {
+  const pathname = usePathname();
+  const [counts, setCounts] = React.useState<LiveCounts>({});
+  React.useEffect(() => {
+    let current = true;
+    const settle = <T,>(promise: Promise<T>, pick: (value: T) => LiveCounts) =>
+      promise.then((value) => current && setCounts((c) => ({ ...c, ...pick(value) })), () => undefined);
+    settle(dashboardApi.get({}), (d) => ({ pendingSellers: d.pending_seller_approvals, pendingProducts: d.pending_product_approvals }));
+    settle(refundsApi.list({ status: "requested" }), (r) => ({ requestedRefunds: r.total }));
+    settle(supportApi.list({ status: "open" }), (t) => ({ openTickets: t.total }));
+    return () => {
+      current = false;
+    };
+  }, [pathname]);
+  return counts;
+}
+
+function badgeCounts(db: DemoDb, live: LiveCounts): Record<BadgeKey, number> {
   return {
-    pendingSellers: db.sellers.filter((s) => s.status === "pending").length,
-    pendingProducts: db.products.filter((p) => p.approvalStatus === "pending").length,
-    requestedRefunds: db.refunds.filter((r) => r.status === "requested").length,
-    openTickets: db.tickets.filter((t) => t.status === "open").length,
+    pendingSellers: live.pendingSellers ?? 0,
+    pendingProducts: live.pendingProducts ?? 0,
+    requestedRefunds: live.requestedRefunds ?? 0,
+    openTickets: live.openTickets ?? 0,
+    // The investment module is still demo data in this browser (no investment API yet).
     openApplications: db.investment.applications.filter((a) => a.status === "submitted" || a.status === "under_review" || a.status === "info_requested").length,
     contributionsToVerify: db.investment.transactions.filter((t) => t.status === "successful" || t.status === "under_verification").length,
     pendingAllocations: db.investment.allocations.filter((a) => a.status === "proposed").length,
   };
 }
 
-function SidebarNav({ db, onNavigate }: { db: DemoDb; onNavigate?: () => void }) {
+function SidebarNav({ db, live, onNavigate }: { db: DemoDb; live: LiveCounts; onNavigate?: () => void }) {
   const pathname = usePathname();
   const current = activeHref(pathname);
-  const counts = badgeCounts(db);
+  const counts = badgeCounts(db, live);
   return (
     <nav aria-label="Super Admin" className="scrollbar-subtle flex-1 overflow-y-auto px-3 pt-4 pb-6">
       {NAV_GROUPS.map((group) => (
@@ -104,16 +127,17 @@ function SidebarBrand({ className }: { className?: string }) {
 function Header({ onOpenMenu }: { onOpenMenu: () => void }) {
   const pathname = usePathname();
   const session = useSession();
-  const run = useRunAction();
   const toast = useToast();
   const item = findNavItem(activeHref(pathname) ?? "");
   const crumbs = breadcrumbsFor(pathname);
+  const [leaving, setLeaving] = React.useState(false);
+  const investments = pathname.startsWith("/admin/investments");
 
-  const logout = () => {
-    run(recordSignIn, { event: "sign_out" });
-    toast.info("Signed out of the demo.");
-    // The route guard performs the redirect to /admin/login once the session is cleared.
-    mockSignOut();
+  const logout = async () => {
+    setLeaving(true);
+    // The server ends the session and clears the cookie; the route guard then redirects to /admin/login.
+    await signOut();
+    toast.info("Signed out.");
   };
 
   return (
@@ -147,10 +171,17 @@ function Header({ onOpenMenu }: { onOpenMenu: () => void }) {
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-3 sm:gap-4">
-          <span className="hidden items-center gap-1.5 rounded-full bg-info/10 px-3 py-1.5 text-xs font-medium text-info ring-1 ring-info/15 ring-inset md:inline-flex" title="All data is fictional and all actions are simulated in this browser.">
-            <FlaskConical className="size-3.5" aria-hidden="true" />
-            Demo data
-          </span>
+          {investments ? (
+            <span className="hidden items-center gap-1.5 rounded-full bg-info/10 px-3 py-1.5 text-xs font-medium text-info ring-1 ring-info/15 ring-inset md:inline-flex" title="The investment module has no API yet: its data is fictional and its actions are simulated in this browser.">
+              <FlaskConical className="size-3.5" aria-hidden="true" />
+              Demo data
+            </span>
+          ) : (
+            <span className="hidden items-center gap-1.5 rounded-full bg-success/10 px-3 py-1.5 text-xs font-medium text-success ring-1 ring-success/15 ring-inset md:inline-flex" title="Marketplace pages read and change the live marketplace through the Super Admin API.">
+              <ShieldCheck className="size-3.5" aria-hidden="true" />
+              Live data
+            </span>
+          )}
           {session.status === "signed_in" && (
             <>
               <span className="hidden h-8 w-px bg-border md:block" aria-hidden="true" />
@@ -160,12 +191,12 @@ function Header({ onOpenMenu }: { onOpenMenu: () => void }) {
                 </span>
                 <div className="hidden min-w-0 lg:block">
                   <p className="truncate text-sm leading-5 font-medium text-foreground">{session.session.name}</p>
-                  <p className="text-xs leading-4 text-muted-foreground">Super Admin · mock sign-in</p>
+                  <p className="text-xs leading-4 text-muted-foreground">{session.session.role === "super_admin" ? "Super Admin" : "Admin"}</p>
                 </div>
               </div>
             </>
           )}
-          <Button variant="outline" onClick={logout} className="max-sm:size-11 max-sm:px-0" aria-label="Log out">
+          <Button variant="outline" onClick={logout} loading={leaving} className="max-sm:size-11 max-sm:px-0" aria-label="Log out">
             <LogOut aria-hidden="true" />
             <span className="max-sm:sr-only">Log out</span>
           </Button>
@@ -177,6 +208,7 @@ function Header({ onOpenMenu }: { onOpenMenu: () => void }) {
 
 function ShellFrame({ db, children }: { db: DemoDb; children: React.ReactNode }) {
   const [menuOpen, setMenuOpen] = React.useState(false);
+  const live = useLiveCounts();
   return (
     // Sidebar and content sit side by side in a flex row; the sidebar is sticky (not fixed), so the footer
     // below the row spans the full viewport and is never covered by the sidebar.
@@ -187,7 +219,7 @@ function ShellFrame({ db, children }: { db: DemoDb; children: React.ReactNode })
       <div className="flex flex-1">
         <aside className="sticky top-0 z-40 hidden h-svh w-64 shrink-0 flex-col self-start border-r border-border bg-card lg:flex" aria-label="Sidebar">
           <SidebarBrand />
-          <SidebarNav db={db} />
+          <SidebarNav db={db} live={live} />
         </aside>
         <DialogPrimitive.Root open={menuOpen} onOpenChange={setMenuOpen}>
           <DialogPrimitive.Portal>
@@ -202,7 +234,7 @@ function ShellFrame({ db, children }: { db: DemoDb; children: React.ReactNode })
                   <span className="sr-only">Close navigation menu</span>
                 </DialogPrimitive.Close>
               </div>
-              <SidebarNav db={db} onNavigate={() => setMenuOpen(false)} />
+              <SidebarNav db={db} live={live} onNavigate={() => setMenuOpen(false)} />
             </DialogPrimitive.Content>
           </DialogPrimitive.Portal>
         </DialogPrimitive.Root>
@@ -219,8 +251,9 @@ function ShellFrame({ db, children }: { db: DemoDb; children: React.ReactNode })
 }
 
 /**
- * Frontend-only route check for the demo. It redirects to the login page when there is no demo
- * session. It is NOT a security boundary: everything it protects is already in the browser bundle.
+ * Route check: the panel renders only once the server has confirmed the admin session (GET /auth/me), and
+ * sends the user to sign in when it hasn't, or when any API call reports that the session ended. The real
+ * boundary is the server: every API call checks the session cookie (and, for changes, the CSRF token).
  */
 export function AdminShell({ children }: { children: React.ReactNode }) {
   const session = useSession();
@@ -229,10 +262,16 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
 
   React.useEffect(() => {
-    if (session.status === "signed_out") router.replace(consumeExplicitSignOut() ? "/admin/login" : `/admin/login?next=${encodeURIComponent(pathname)}`);
-  }, [session.status, router, pathname]);
+    if (session.status !== "signed_out") return;
+    if (consumeExplicitSignOut()) router.replace("/admin/login");
+    else {
+      const reason = session.reason === "expired" ? "&reason=expired" : session.reason === "unreachable" ? "&reason=unreachable" : "";
+      router.replace(`/admin/login?next=${encodeURIComponent(pathname)}${reason}`);
+    }
+  }, [session, router, pathname]);
 
-  if (session.status === "loading" || !db) return <LoadingState label="Loading the Super Admin demo…" fullHeight />;
+  if (!apiConfigured) return <LoadingState label="The admin API address isn't configured (NEXT_PUBLIC_ADMIN_API_URL)." fullHeight />;
+  if (session.status === "loading" || !db) return <LoadingState label="Checking your session…" fullHeight />;
   if (session.status === "signed_out") return <LoadingState label="Redirecting to sign in…" fullHeight />;
   return (
     <ToastProvider>

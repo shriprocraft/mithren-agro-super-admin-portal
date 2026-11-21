@@ -4,7 +4,7 @@ import * as React from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/input";
-import type { ActionResult } from "@/lib/mock/actions";
+import type { Outcome } from "@/lib/api/hooks";
 import { Field } from "./field";
 import { InlineAlert } from "./primitives";
 
@@ -17,12 +17,12 @@ export interface ConfirmOptions {
   reason?: { label: string; placeholder?: string; hint?: string };
   /** Extra content shown above the reason (e.g. the impact of the change). */
   details?: React.ReactNode;
-  /** May return a promise (simulated processing); the confirm button shows a spinner meanwhile. */
-  onConfirm: (reason: string) => ActionResult | Promise<ActionResult>;
+  /** May return a promise (an API call); the confirm button shows a spinner meanwhile. */
+  onConfirm: (reason: string) => Outcome | Promise<Outcome>;
 }
 
 /**
- * Confirmation step for consequential mock actions. The dialog stays open and shows the error if the
+ * Confirmation step for consequential actions. The dialog stays open and shows the error if the
  * action is refused, so a failure is never presented as success.
  */
 export function ConfirmDialog({ options, onClose, onDone }: { options: ConfirmOptions | null; onClose: () => void; onDone: (message: string) => void }) {
@@ -50,7 +50,7 @@ function ConfirmBody({ options, onClose, onDone }: { options: ConfirmOptions; on
     }
     running.current = true;
     setPending(true);
-    let result: ActionResult;
+    let result: Outcome;
     try {
       result = await options.onConfirm(reason.trim());
     } catch {

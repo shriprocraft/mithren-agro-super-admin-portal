@@ -1,24 +1,24 @@
 "use client";
 
-import type { ActionResult, MockAction } from "@/lib/mock/actions";
-import { useDb, useRunAction } from "@/lib/store/demo-store";
+import { attempt, type Outcome } from "@/lib/api/hooks";
 import { useConfirm } from "./confirm-dialog";
 import { useToast } from "./toast";
 
-/** Everything a management page needs: the demo db, actions with toast feedback, and a confirm dialog. */
+/**
+ * Everything a marketplace management page needs: API writes with toast feedback and a confirm dialog.
+ * (The investment module keeps its own demo store; see src/components/investments.)
+ */
 export function useAdmin() {
-  const db = useDb();
-  const run = useRunAction();
   const toast = useToast();
   const { confirm, dialog } = useConfirm(toast.success);
 
-  /** Runs an action immediately (no confirmation) and shows the outcome. */
-  function act<P>(action: MockAction<P>, payload: P): ActionResult {
-    const result = run(action, payload);
-    if (result.ok) toast.success(result.message);
-    else toast.error(result.error);
-    return result;
+  /** Runs an API write immediately (no confirmation), shows the outcome, and calls `after` on success. */
+  async function act<T>(call: () => Promise<T>, message: string | ((result: T) => string), after?: (result: T) => void): Promise<Outcome> {
+    const outcome = await attempt(call, message, after);
+    if (outcome.ok) toast.success(outcome.message);
+    else toast.error(outcome.error);
+    return outcome;
   }
 
-  return { db, run, act, toast, confirm, confirmDialog: dialog };
+  return { act, attempt, toast, confirm, confirmDialog: dialog };
 }

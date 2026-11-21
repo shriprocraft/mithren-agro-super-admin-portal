@@ -20,7 +20,7 @@ import { byId } from "@/lib/investment/selectors";
 import type { Note } from "@/lib/investment/types";
 import type { ActionResult, MockAction } from "@/lib/mock/actions";
 import { recordReportExport } from "@/lib/mock/investment-actions";
-import { useDb, useRolePreview, useRunAction } from "@/lib/store/demo-store";
+import { demoStaffIdFor, useDb, useRolePreview, useRunAction } from "@/lib/store/demo-store";
 
 /** Short artificial delay so loading states are visible; every action is still local and simulated. */
 export const SIMULATED_LATENCY_MS = 350;
@@ -35,7 +35,7 @@ export function useInvestmentAdmin() {
   const preview = useRolePreview();
   const { confirm, dialog } = useConfirm(toast.success);
   const [pendingKey, setPendingKey] = React.useState<string | null>(null);
-  const staffId = session.status === "signed_in" ? session.session.staffId : "";
+  const staffId = demoStaffIdFor(db, session);
 
   const can = React.useCallback((permission: InvestmentPermission) => canFor(db, staffId, permission, preview), [db, staffId, preview]);
 

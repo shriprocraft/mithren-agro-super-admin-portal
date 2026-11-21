@@ -1,47 +1,75 @@
 "use client";
 
-// MOCK AUTHENTICATION. The credential check runs in the browser against demo values bundled with the
-// app (src/config/demo-auth.ts). The "session" is a localStorage entry that anyone can create or edit,
-// so the route check built on it is a demo interaction, not a security boundary. Real sign-in needs a
-// server-verified session; that is outside this frontend-only phase.
+// Server-verified admin sign-in (Super Admin API, /api/v1/admin/auth). The session itself is an HttpOnly
+// cookie the browser keeps and JavaScript can't read; this module only remembers who is signed in and the
+// CSRF token for the current page, both in memory. A reload asks the server again (GET /auth/me).
 import { useSyncExternalStore } from "react";
-import { demoAdminAccount } from "@/config/demo-auth";
-import { createPersistentStore } from "@/lib/store/persistent-store";
+import { authApi } from "@/lib/api/admin";
+import { ApiError, onSessionExpired, setCsrfToken } from "@/lib/api/client";
+import type { AdminUser } from "@/lib/api/types";
 
-export interface DemoSession {
+export interface AdminSessionInfo {
   staffId: string;
   name: string;
   email: string;
-  role: "super_admin";
-  signedInAt: string;
+  role: string;
 }
 
-export const SESSION_STORAGE_KEY = "mithren-admin-demo-session";
+export type SessionState =
+  | { status: "loading" }
+  | { status: "signed_out"; reason?: "expired" | "signed_out" | "unreachable"; message?: string }
+  | { status: "signed_in"; session: AdminSessionInfo };
 
-export const sessionStore = createPersistentStore<DemoSession | null>(
-  SESSION_STORAGE_KEY,
-  () => null,
-  (raw) => (raw && typeof raw === "object" && typeof (raw as DemoSession).staffId === "string" ? (raw as DemoSession) : null),
-);
+const LOADING: SessionState = { status: "loading" };
+let state: SessionState = LOADING;
+let checking: Promise<void> | null = null;
+const listeners = new Set<() => void>();
 
-export type SessionState = { status: "loading" } | { status: "signed_out" } | { status: "signed_in"; session: DemoSession };
+function set(next: SessionState) {
+  state = next;
+  listeners.forEach((listener) => listener());
+}
 
-const LOADING = { status: "loading" } as const;
-const SIGNED_OUT = { status: "signed_out" } as const;
-let lastSession: DemoSession | null = null;
-let lastState: SessionState = SIGNED_OUT;
+function fromUser(user: AdminUser): AdminSessionInfo {
+  return { staffId: user.id, name: user.name, email: user.email, role: user.role };
+}
 
-function snapshot(): SessionState {
-  const session = sessionStore.get();
-  if (session !== lastSession) {
-    lastSession = session;
-    lastState = session ? { status: "signed_in", session } : SIGNED_OUT;
-  }
-  return lastState;
+/** Asks the server once per page load whether the admin cookie is still a valid session. */
+function ensureChecked() {
+  if (checking || typeof window === "undefined") return;
+  checking = authApi.me().then(
+    (session) => {
+      setCsrfToken(session.csrf_token);
+      set({ status: "signed_in", session: fromUser(session.admin) });
+    },
+    (error: unknown) => {
+      // A sign-in that finished first wins over this (older) check.
+      if (state.status !== "loading") return;
+      setCsrfToken(null);
+      if (error instanceof ApiError && error.status === 401) set({ status: "signed_out" });
+      else set({ status: "signed_out", reason: "unreachable", message: error instanceof ApiError ? error.message : undefined });
+    },
+  );
+}
+
+if (typeof window !== "undefined") {
+  onSessionExpired(() => {
+    if (state.status === "signed_in") set({ status: "signed_out", reason: "expired" });
+  });
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  ensureChecked();
+  return () => listeners.delete(listener);
 }
 
 export function useSession(): SessionState {
-  return useSyncExternalStore(sessionStore.subscribe, snapshot, () => LOADING);
+  return useSyncExternalStore(subscribe, () => state, () => LOADING);
+}
+
+export function currentSession(): SessionState {
+  return state;
 }
 
 export const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -59,25 +87,28 @@ export function validateLogin(email: string, password: string): LoginErrors {
   return errors;
 }
 
-/** Compares against the demo credentials. Returns the new session, or null when they do not match. */
-export function mockSignIn(email: string, password: string): DemoSession | null {
-  if (email.trim().toLowerCase() !== demoAdminAccount.email || password !== demoAdminAccount.password) return null;
-  const session: DemoSession = {
-    staffId: demoAdminAccount.staffId,
-    name: demoAdminAccount.name,
-    email: demoAdminAccount.email,
-    role: "super_admin",
-    signedInAt: new Date().toISOString(),
-  };
-  sessionStore.set(session);
-  return session;
+/** Signs in with the server. Throws ApiError (invalid_credentials, account_locked, rate limits…) on failure. */
+export async function signIn(email: string, password: string): Promise<AdminSessionInfo> {
+  const session = await authApi.login(email.trim(), password);
+  setCsrfToken(session.csrf_token);
+  checking = checking ?? Promise.resolve();
+  const info = fromUser(session.admin);
+  set({ status: "signed_in", session: info });
+  return info;
 }
 
 let signedOutByUser = false;
 
-export function mockSignOut() {
+/** Ends the server session (the cookie is cleared by the response) and forgets it here. */
+export async function signOut(): Promise<void> {
   signedOutByUser = true;
-  sessionStore.set(null);
+  try {
+    await authApi.logout();
+  } catch {
+    // The local state is cleared anyway; an unreachable server keeps no usable session for this page.
+  }
+  setCsrfToken(null);
+  set({ status: "signed_out", reason: "signed_out" });
 }
 
 /**

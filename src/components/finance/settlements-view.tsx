@@ -2,149 +2,203 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { ApiView, UnclearValue } from "@/components/admin/api-state";
 import { DataTable, RowLink, type Column } from "@/components/admin/data-table";
 import { ClearFilters, FilterSelect, SearchField, Toolbar } from "@/components/admin/filters";
-import { Card, DemoNotice, DetailList, InlineAlert, NeedsClarification, PageHeader, SectionTitle, StatusBadge } from "@/components/admin/primitives";
+import { Card, DetailList, InlineAlert, LoadingState, NeedsClarification, PageHeader, SectionTitle, StatusBadge } from "@/components/admin/primitives";
 import { useAdmin } from "@/components/admin/use-admin";
 import { Button } from "@/components/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/controls";
 import { Dialog, SheetContent } from "@/components/ui/dialog";
-import { istDay, presetRange } from "@/lib/dates";
+import { settlementsApi } from "@/lib/api/admin";
+import { useApi } from "@/lib/api/hooks";
+import type { PayoutRequest, Settlement, Unsettled } from "@/lib/api/types";
 import { formatDate, formatDateTime, formatINR } from "@/lib/format";
-import { reconcileSettlement } from "@/lib/mock/actions";
-import { byId, subOrderTotal, unsettledDeliveredSubOrders } from "@/lib/mock/selectors";
 import { statusOptions } from "@/lib/status";
 import { matchesSearch } from "@/lib/table";
-import type { DemoDb, SettlementBatch, SubOrder } from "@/lib/types";
-
-const batchValue = (db: DemoDb, b: SettlementBatch) => b.subOrderIds.reduce((s, id) => s + (byId(db.subOrders, id) ? subOrderTotal(byId(db.subOrders, id)!) : 0), 0);
 
 export function SettlementsView() {
-  const { db, run, confirm, confirmDialog } = useAdmin();
+  const { attempt, confirm, confirmDialog } = useAdmin();
+  const unsettled = useApi(() => settlementsApi.unsettled(), []);
   const [query, setQuery] = React.useState("");
-  const [status, setStatus] = React.useState("");
-  const [seller, setSeller] = React.useState("");
-  const [recon, setRecon] = React.useState("");
+  const [state, setState] = React.useState("");
   const [selectedId, setSelectedId] = React.useState<string | null>(null);
-  const selected = byId(db.settlements, selectedId);
-  const [uSeller, setUSeller] = React.useState("");
-  const [uRefunds, setURefunds] = React.useState("");
-  const [uDelivered, setUDelivered] = React.useState("");
-  const unsettledAll = unsettledDeliveredSubOrders(db);
-  const weekAgo = presetRange("7d").from;
-  const unsettled = unsettledAll.filter((s) => {
-    const refunds = db.refunds.some((r) => r.subOrderId === s.id);
-    if (uRefunds === "with" && !refunds) return false;
-    if (uRefunds === "none" && refunds) return false;
-    const day = s.deliveredAt ? istDay(s.deliveredAt) : "";
-    if (uDelivered === "recent" && day < weekAgo) return false;
-    if (uDelivered === "older" && day >= weekAgo) return false;
-    return !uSeller || s.sellerId === uSeller;
-  });
+  const list = useApi(() => settlementsApi.list({ state: state || undefined }), [state]);
+  const [requestState, setRequestState] = React.useState("requested");
+  const requests = useApi(() => settlementsApi.payoutRequests({ state: requestState || undefined }), [requestState]);
+  const rows = (list.data?.items ?? []).filter((s) => matchesSearch(query, [s.number, s.reference, s.seller.name]));
+  const refreshAll = () => {
+    unsettled.reload();
+    list.reload();
+    requests.reload();
+  };
 
-  const rows = db.settlements.filter((b) => (!status || b.status === status) && (!seller || b.sellerId === seller) && (!recon || b.reconciliation === recon) && matchesSearch(query, [b.id, b.payoutReference, byId(db.sellers, b.sellerId)?.businessName]));
-
-  const reconcile = (b: SettlementBatch) =>
+  const settle = (u: Unsettled) =>
     confirm({
-      title: `Mark ${b.id} as reconciled?`,
-      description: `Records that payout ${b.payoutReference} matches the (mock) bank statement. No bank or payout service is contacted.`,
-      confirmLabel: "Mark reconciled (demo)",
-      onConfirm: () => run(reconcileSettlement, { batchId: b.id }),
+      title: `Start a settlement for ${u.seller.name ?? "this seller"}?`,
+      description: `All ${u.eligible_count} eligible earnings go into one transfer of ${formatINR(u.eligible_net_paise)} (the sum of their recorded net amounts). The seller's open payout requests are marked paid by it. Send the money from the platform's bank, then record the bank reference.`,
+      confirmLabel: `Settle ${formatINR(u.eligible_net_paise)}`,
+      onConfirm: () => attempt(() => settlementsApi.create(u.seller.id), (s) => `Settlement ${s.number} started for ${formatINR(s.amount_paise)}.`, refreshAll),
+    });
+  const markPaid = (s: Settlement) =>
+    confirm({
+      title: `Record settlement ${s.number} as paid?`,
+      description: `Enter the bank's transaction reference (UTR) for the ${formatINR(s.amount_paise)} transfer. A settlement is never marked paid without one.`,
+      confirmLabel: "Mark paid",
+      reason: { label: "Bank reference (UTR)", placeholder: "e.g. HDFCN52026112112345", hint: "Up to 100 characters." },
+      onConfirm: (reference) => attempt(() => settlementsApi.markPaid(s.id, reference), `Settlement ${s.number} is paid.`, refreshAll),
+    });
+  const decide = (r: PayoutRequest, decision: "approve" | "reject") =>
+    confirm({
+      title: `${decision === "approve" ? "Approve" : "Reject"} payout request ${r.number}?`,
+      description:
+        decision === "approve"
+          ? "Approving records the decision; the money is paid by the seller's next settlement."
+          : "The request is closed without a payout. Your reason is kept in the audit log (the seller doesn't see it yet).",
+      confirmLabel: decision === "approve" ? "Approve request" : "Reject request",
+      tone: decision === "reject" ? "danger" : "default",
+      reason: decision === "reject" ? { label: "Reason", placeholder: "e.g. Bank details not verified" } : undefined,
+      onConfirm: (reason) =>
+        attempt(
+          () => (decision === "approve" ? settlementsApi.approveRequest(r.id) : settlementsApi.rejectRequest(r.id, reason)),
+          `Payout request ${r.number} ${decision === "approve" ? "approved" : "rejected"}.`,
+          refreshAll,
+        ),
     });
 
-  const columns: Column<SettlementBatch>[] = [
-    { key: "id", header: "Batch", sortValue: (b) => b.id, cell: (b) => <RowLink onClick={() => setSelectedId(b.id)} sub={formatDate(b.createdAt)}>{b.id}</RowLink> },
-    { key: "seller", header: "Seller", sortValue: (b) => byId(db.sellers, b.sellerId)?.businessName, cell: (b) => byId(db.sellers, b.sellerId)?.businessName },
-    { key: "subs", header: "Sub-orders", align: "right", sortValue: (b) => b.subOrderIds.length, cell: (b) => b.subOrderIds.length },
-    { key: "value", header: "Sub-order value", align: "right", sortValue: (b) => batchValue(db, b), cell: (b) => formatINR(batchValue(db, b)) },
-    { key: "payout", header: "Payout amount", cell: () => <NeedsClarification compact /> },
-    { key: "ref", header: "Payout reference", cell: (b) => (b.payoutReference ? <code className="text-xs">{b.payoutReference}</code> : <span className="text-xs text-muted-foreground">Not issued</span>) },
-    { key: "status", header: "Status", sortValue: (b) => b.status, cell: (b) => <StatusBadge domain="settlement" value={b.status} /> },
-    { key: "recon", header: "Reconciliation", sortValue: (b) => b.reconciliation, cell: (b) => <StatusBadge domain="reconciliation" value={b.reconciliation} /> },
-    { key: "act", header: "Actions", srOnlyHeader: true, align: "right", cell: (b) => (b.status === "paid_demo" && b.reconciliation === "unreconciled" ? <Button size="sm" variant="outline" onClick={() => reconcile(b)}>Reconcile<span className="sr-only"> {b.id}</span></Button> : null) },
+  const unsettledColumns: Column<Unsettled>[] = [
+    { key: "seller", header: "Seller", sortValue: (u) => u.seller.name, cell: (u) => <Link href={`/admin/sellers?seller=${u.seller.id}`} className="font-medium text-primary hover:underline">{u.seller.name ?? u.seller.id}</Link> },
+    { key: "eligible", header: "Eligible", align: "right", sortValue: (u) => u.eligible_net_paise, cell: (u) => <div><p className="font-medium tabular-nums">{formatINR(u.eligible_net_paise)}</p><p className="text-xs text-muted-foreground">{u.eligible_count} order{u.eligible_count === 1 ? "" : "s"}</p></div> },
+    { key: "pending", header: "In return window", align: "right", sortValue: (u) => u.pending_net_paise, cell: (u) => <div><p className="tabular-nums">{formatINR(u.pending_net_paise)}</p><p className="text-xs text-muted-foreground">{u.pending_count} order{u.pending_count === 1 ? "" : "s"}</p></div> },
+    { key: "requests", header: "Open payout requests", align: "right", sortValue: (u) => u.open_payout_requests_paise, cell: (u) => formatINR(u.open_payout_requests_paise) },
+    { key: "act", header: "Settle", srOnlyHeader: true, align: "right", cell: (u) => (u.eligible_count > 0 && u.eligible_net_paise > 0 ? <Button size="sm" onClick={() => settle(u)}>Settle<span className="sr-only"> {u.seller.name}</span></Button> : <span className="text-xs text-muted-foreground">Nothing eligible</span>) },
   ];
-
-  const unsettledColumns: Column<SubOrder>[] = [
-    { key: "id", header: "Sub-order", sortValue: (s) => s.id, cell: (s) => <Link href={`/admin/orders?order=${s.parentId}`} className="text-primary hover:underline">{s.id}</Link> },
-    { key: "seller", header: "Seller", sortValue: (s) => byId(db.sellers, s.sellerId)?.businessName, cell: (s) => byId(db.sellers, s.sellerId)?.businessName },
-    { key: "delivered", header: "Delivered", sortValue: (s) => s.deliveredAt, cell: (s) => (s.deliveredAt ? formatDateTime(s.deliveredAt) : "—") },
-    { key: "value", header: "Sub-order value", align: "right", sortValue: subOrderTotal, cell: (s) => formatINR(subOrderTotal(s)) },
-    { key: "refunds", header: "Refund requests", align: "right", cell: (s) => db.refunds.filter((r) => r.subOrderId === s.id).length },
+  const columns: Column<Settlement>[] = [
+    { key: "number", header: "Settlement", sortValue: (s) => s.number, cell: (s) => <RowLink onClick={() => setSelectedId(s.id)} sub={formatDate(s.initiated_at)}>{s.number}</RowLink> },
+    { key: "seller", header: "Seller", sortValue: (s) => s.seller.name, cell: (s) => s.seller.name ?? s.seller.id },
+    { key: "orders", header: "Orders", align: "right", sortValue: (s) => s.earnings_count, cell: (s) => s.earnings_count },
+    { key: "amount", header: "Amount", align: "right", sortValue: (s) => s.amount_paise, cell: (s) => formatINR(s.amount_paise) },
+    { key: "ref", header: "Bank reference", cell: (s) => (s.reference ? <code className="text-xs">{s.reference}</code> : <span className="text-xs text-muted-foreground">Not recorded</span>) },
+    { key: "state", header: "State", sortValue: (s) => s.state, cell: (s) => <StatusBadge domain="apiSettlement" value={s.state} /> },
+    { key: "act", header: "Actions", srOnlyHeader: true, align: "right", cell: (s) => (s.state === "processing" ? <Button size="sm" variant="outline" onClick={() => markPaid(s)}>Record payment<span className="sr-only"> {s.number}</span></Button> : null) },
   ];
-
-  const failed = db.settlements.filter((b) => b.status === "failed");
+  const requestColumns: Column<PayoutRequest>[] = [
+    { key: "number", header: "Request", sortValue: (r) => r.number, cell: (r) => <span className="font-medium">{r.number}</span> },
+    { key: "seller", header: "Seller", sortValue: (r) => r.seller.name, cell: (r) => r.seller.name ?? r.seller.id },
+    { key: "amount", header: "Amount", align: "right", sortValue: (r) => r.amount_paise, cell: (r) => formatINR(r.amount_paise) },
+    { key: "at", header: "Requested", sortValue: (r) => r.requested_at, cell: (r) => formatDateTime(r.requested_at) },
+    { key: "state", header: "State", sortValue: (r) => r.state, cell: (r) => <div className="flex flex-col gap-0.5"><StatusBadge domain="apiPayoutRequest" value={r.state} />{r.note && <span className="text-xs text-muted-foreground">{r.note}</span>}</div> },
+    {
+      key: "act",
+      header: "Actions",
+      srOnlyHeader: true,
+      align: "right",
+      cell: (r) => (
+        <div className="flex justify-end gap-1.5">
+          {r.state === "requested" && <Button size="sm" variant="outline" onClick={() => decide(r, "approve")}>Approve</Button>}
+          {(r.state === "requested" || r.state === "approved") && <Button size="sm" variant="ghost" onClick={() => decide(r, "reject")}>Reject</Button>}
+        </div>
+      ),
+    },
+  ];
 
   return (
     <>
-      <PageHeader title="Seller settlements" description="Settlement batches with payout references, failures and reconciliation, plus delivered sub-orders not yet in any batch." />
-      <DemoNotice>No payout has been initiated or completed. “Paid (demo)” batches and <code className="rounded bg-secondary px-1">MOCK-PAYOUT-</code> references are fixture data; no bank or payout service is connected.</DemoNotice>
-      {failed.length > 0 && (
-        <InlineAlert tone="danger" title={`${failed.length} settlement batch(es) failed`} className="mb-6">
-          {failed.map((b) => `${b.id} (${byId(db.sellers, b.sellerId)?.businessName}): ${b.failureReason}`).join(" · ")} Retrying a failed payout is not offered because the retry procedure is not specified (Q-PAYOUT-RETRY).
-        </InlineAlert>
-      )}
-      <Card title="Settlement batches">
-        <Toolbar>
-          <SearchField label="Search batches" placeholder="Batch ID, payout ref or seller" value={query} onChange={setQuery} />
-          <FilterSelect label="Status" value={status} onChange={setStatus} options={statusOptions("settlement")} />
-          <FilterSelect label="Seller" value={seller} onChange={setSeller} options={db.sellers.filter((s) => db.settlements.some((b) => b.sellerId === s.id)).map((s) => ({ value: s.id, label: s.businessName }))} />
-          <FilterSelect label="Reconciliation" value={recon} onChange={setRecon} options={statusOptions("reconciliation").filter((o) => o.value !== "pending")} />
-          <ClearFilters active={Boolean(query || status || seller || recon)} onClear={() => { setQuery(""); setStatus(""); setSeller(""); setRecon(""); }} />
-        </Toolbar>
-        <DataTable caption="Settlement batches" rows={rows} columns={columns} getRowId={(b) => b.id} initialSort={{ key: "id", direction: "desc" }} resetKey={`${query}|${status}|${seller}|${recon}`} minWidth={1060} />
-        <p className="mt-3 text-xs text-muted-foreground">“Sub-order value” is the sum of the batch&apos;s sub-order line items. It is not the payout amount, which depends on commission and refund deductions that are not specified.</p>
-      </Card>
+      <PageHeader
+        title="Seller settlements"
+        description="Transfers to sellers of their recorded earnings, the earnings not yet settled, and sellers' payout requests. The Seller app records the amounts; nothing here computes them."
+      />
+      <InlineAlert tone="info" title="How a settlement works" className="mb-5">
+        Delivered orders become eligible after the Seller app&apos;s return window. Starting a settlement puts all of a seller&apos;s eligible earnings into one transfer; you send it from the platform&apos;s bank and then record the bank reference to mark it paid.
+      </InlineAlert>
+      <Tabs defaultValue="unsettled">
+        <TabsList aria-label="Settlement views">
+          <TabsTrigger value="unsettled">Unsettled earnings</TabsTrigger>
+          <TabsTrigger value="settlements">Settlements</TabsTrigger>
+          <TabsTrigger value="requests">Payout requests</TabsTrigger>
+        </TabsList>
+        <TabsContent value="unsettled">
+          <Card title="Not yet in a settlement" description="Per seller, from the recorded earnings.">
+            <ApiView state={unsettled} label="Loading unsettled earnings…">
+              {(data) => <DataTable caption="Unsettled earnings by seller" rows={data} columns={unsettledColumns} getRowId={(u) => u.seller.id} initialSort={{ key: "eligible", direction: "desc" }} emptyTitle="Nothing outstanding" emptyDescription="Every recorded earning is in a settlement." />}
+            </ApiView>
+          </Card>
+        </TabsContent>
+        <TabsContent value="settlements">
+          <Card title="Settlements">
+            <Toolbar>
+              <SearchField label="Search settlements" placeholder="Number, bank reference or seller" value={query} onChange={setQuery} />
+              <FilterSelect label="State" value={state} onChange={setState} options={statusOptions("apiSettlement")} />
+              <ClearFilters active={Boolean(query || state)} onClear={() => { setQuery(""); setState(""); }} />
+            </Toolbar>
+            <ApiView state={list} label="Loading settlements…">
+              {() => <DataTable caption="Settlements" rows={rows} columns={columns} getRowId={(s) => s.id} initialSort={{ key: "number", direction: "desc" }} resetKey={`${query}|${state}`} minWidth={960} emptyTitle="No settlements yet" />}
+            </ApiView>
+            <div className="mt-4">
+              <NeedsClarification refId="Q-SETTLEMENT-FAILURE">What a failed transfer does to its earnings (back to eligible, held or reversed) isn&apos;t defined, so a settlement can&apos;t be marked failed here yet.</NeedsClarification>
+            </div>
+          </Card>
+        </TabsContent>
+        <TabsContent value="requests">
+          <Card title="Payout requests" description="Sellers asking to be paid their eligible balance early.">
+            <Toolbar>
+              <FilterSelect label="State" value={requestState} onChange={setRequestState} options={statusOptions("apiPayoutRequest")} />
+            </Toolbar>
+            <ApiView state={requests} label="Loading payout requests…">
+              {(data) => <DataTable caption="Payout requests" rows={data.items} columns={requestColumns} getRowId={(r) => r.id} initialSort={{ key: "at", direction: "desc" }} resetKey={requestState} emptyTitle="No payout requests" />}
+            </ApiView>
+          </Card>
+        </TabsContent>
+      </Tabs>
+      <SettlementDrawer settlementId={selectedId} onClose={() => setSelectedId(null)} onPaid={markPaid} />
+      {confirmDialog}
+    </>
+  );
+}
 
-      <Card className="mt-6" title="Delivered sub-orders not in any batch" description={`${unsettledAll.length} sub-order(s)`}>
-        <div className="mb-4">
-          <NeedsClarification refId="Q-SETTLEMENT-ELIGIBILITY">The eligible balance, payout schedule, holding period and refund/commission deductions are not specified. This list is factual (delivered and not yet batched) and is not an eligibility decision.</NeedsClarification>
-        </div>
-        <Toolbar>
-          <FilterSelect label="Seller" value={uSeller} onChange={setUSeller} options={db.sellers.filter((s) => unsettledAll.some((x) => x.sellerId === s.id)).map((s) => ({ value: s.id, label: s.businessName }))} />
-          <FilterSelect label="Refund requests" value={uRefunds} onChange={setURefunds} options={[{ value: "with", label: "Has refund records" }, { value: "none", label: "No refund records" }]} allLabel="Any" />
-          <FilterSelect label="Delivered" value={uDelivered} onChange={setUDelivered} options={[{ value: "recent", label: "In the last 7 days" }, { value: "older", label: "More than 7 days ago" }]} allLabel="Any time" />
-          <ClearFilters active={Boolean(uSeller || uRefunds || uDelivered)} onClear={() => { setUSeller(""); setURefunds(""); setUDelivered(""); }} />
-        </Toolbar>
-        <DataTable caption="Delivered sub-orders not yet settled" resetKey={`${uSeller}|${uRefunds}|${uDelivered}`} rows={unsettled} columns={unsettledColumns} getRowId={(s) => s.id} initialSort={{ key: "delivered", direction: "asc" }} pageSize={8} emptyTitle={unsettledAll.length ? "No records match" : "Nothing outstanding"} emptyDescription={unsettledAll.length ? "Try different filters." : "Every delivered sub-order is in a settlement batch."} />
-      </Card>
-
-      <Dialog open={Boolean(selected)} onOpenChange={(o) => !o && setSelectedId(null)}>
-        {selected && (
-          <SheetContent title={selected.id} description={byId(db.sellers, selected.sellerId)?.businessName}>
+function SettlementDrawer({ settlementId, onClose, onPaid }: { settlementId: string | null; onClose: () => void; onPaid: (s: Settlement) => void }) {
+  const detail = useApi(() => (settlementId ? settlementsApi.get(settlementId) : Promise.resolve(null)), [settlementId]);
+  const s = detail.data && detail.data.id === settlementId ? detail.data : null;
+  return (
+    <Dialog open={Boolean(settlementId)} onOpenChange={(o) => !o && onClose()}>
+      {settlementId && (
+        <SheetContent title={s?.number ?? "Settlement"} description={s?.seller.name ?? undefined}>
+          {s ? (
             <div className="grid gap-5">
-              <div className="flex flex-wrap gap-2"><StatusBadge domain="settlement" value={selected.status} /><StatusBadge domain="reconciliation" value={selected.reconciliation} /></div>
-              {selected.failureReason && <InlineAlert tone="danger" title="Payout failure (mock)">{selected.failureReason}</InlineAlert>}
+              <StatusBadge domain="apiSettlement" value={s.state} />
+              {s.failure_reason && <InlineAlert tone="danger" title="Transfer failed">{s.failure_reason}</InlineAlert>}
               <DetailList
                 items={[
-                  { label: "Created", value: formatDateTime(selected.createdAt) },
-                  { label: "Payout reference", value: selected.payoutReference ?? "Not issued" },
-                  { label: "Sub-orders", value: selected.subOrderIds.length },
-                  { label: "Sub-order value", value: formatINR(batchValue(db, selected)) },
-                  { label: "Payout amount", value: <NeedsClarification compact /> },
-                  { label: "Reconciled", value: selected.reconciledAt ? formatDateTime(selected.reconciledAt) : "—" },
+                  { label: "Amount", value: <span className="font-semibold">{formatINR(s.amount_paise)}</span> },
+                  { label: "Period", value: `${formatDate(s.period_start)} – ${formatDate(s.period_end)}` },
+                  { label: "Method", value: s.method },
+                  { label: "Started", value: formatDateTime(s.initiated_at) },
+                  { label: "Bank reference", value: s.reference ?? "Not recorded" },
+                  { label: "Paid", value: s.paid_at ? formatDateTime(s.paid_at) : "Not yet" },
                 ]}
               />
               <section>
-                <SectionTitle>Included sub-orders</SectionTitle>
+                <SectionTitle>Earnings paid ({s.earnings.length})</SectionTitle>
                 <ul className="divide-y divide-border rounded-xl border border-border text-sm">
-                  {selected.subOrderIds.map((id) => {
-                    const sub = byId(db.subOrders, id);
-                    const refunds = db.refunds.filter((r) => r.subOrderId === id);
-                    return (
-                      <li key={id} className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2">
-                        <Link href={`/admin/orders?order=${sub?.parentId}`} className="text-primary hover:underline">{id}</Link>
-                        <span className="text-xs text-muted-foreground">{refunds.length ? `${refunds.length} refund record(s)` : ""}</span>
-                        <span className="tabular-nums">{sub ? formatINR(subOrderTotal(sub)) : "—"}</span>
-                      </li>
-                    );
-                  })}
+                  {s.earnings.map((e) => (
+                    <li key={e.id} className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2">
+                      <span className="font-medium">{e.order_number}</span>
+                      <span className="text-xs text-muted-foreground">delivered {formatDate(e.delivered_at)} · commission {formatINR(e.commission_paise)}</span>
+                      <span className="tabular-nums">{formatINR(e.net_paise)}</span>
+                    </li>
+                  ))}
                 </ul>
               </section>
-              {selected.status === "paid_demo" && selected.reconciliation === "unreconciled" && <Button className="justify-self-start" onClick={() => reconcile(selected)}>Mark reconciled (demo)</Button>}
+              <UnclearValue value={s.failure_handling} />
+              {s.state === "processing" && <Button className="justify-self-start" onClick={() => onPaid(s)}>Record payment</Button>}
             </div>
-          </SheetContent>
-        )}
-      </Dialog>
-      {confirmDialog}
-    </>
+          ) : detail.error ? (
+            <InlineAlert tone="danger" title="Couldn't load this settlement">{detail.error}</InlineAlert>
+          ) : (
+            <LoadingState />
+          )}
+        </SheetContent>
+      )}
+    </Dialog>
   );
 }

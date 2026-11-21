@@ -55,16 +55,28 @@ export function runAs<P>(actor: ActionContext["actor"], action: MockAction<P>, p
   return result;
 }
 
-/** Runs a mock action as the signed-in demo admin and persists the result. */
+/**
+ * The demo staff record that acts for the signed-in administrator inside the investment demo (Phase 4 has no
+ * API yet). A server-verified Super Admin acts as the demo's active Super Admin, so the demo's permission
+ * checks work; the real name is still shown in the demo's audit entries. Anyone else gets no demo permissions.
+ */
+export function demoStaffIdFor(db: DemoDb | null, session: ReturnType<typeof useSession>): string {
+  if (session.status !== "signed_in" || !db) return "";
+  if (session.session.role !== "super_admin") return session.session.staffId;
+  return db.staff.find((s) => s.role === "super_admin" && s.status === "active")?.id ?? session.session.staffId;
+}
+
+/** Runs a mock (investment demo) action as the signed-in admin and persists the result. */
 export function useRunAction() {
   const session = useSession();
   const preview = useRolePreview();
+  const db = useDemoDb();
   return useCallback(
     <P,>(action: MockAction<P>, payload: P): ActionResult => {
-      if (session.status !== "signed_in") return { ok: false, error: "Your demo session has ended. Sign in again." };
-      return runAs({ id: session.session.staffId, name: session.session.name }, action, payload, preview);
+      if (session.status !== "signed_in") return { ok: false, error: "Your session has ended. Sign in again." };
+      return runAs({ id: demoStaffIdFor(db, session), name: session.session.name }, action, payload, preview);
     },
-    [session, preview],
+    [session, preview, db],
   );
 }
 

@@ -54,6 +54,29 @@ const META = {
   invDocument: { not_reviewed: ["Not reviewed", "neutral"], reviewed_manual: ["Reviewed (manual)", "success"], issue_noted: ["Issue noted", "warning"] },
   milestone: { planned: ["Planned", "neutral"], in_progress: ["In progress", "info"], done: ["Done", "success"] },
   rule: { needs_clarification: ["Needs clarification", "warning"], recorded: ["Recorded (approved)", "success"] },
+  // Live Super Admin API states (marketplace pages).
+  apiCustomer: { active: ["Active", "success"], restricted: ["Restricted", "danger"], suspended: ["Suspended", "danger"], closed: ["Closed", "neutral"] },
+  apiSeller: { pending: ["Pending approval", "warning"], approved: ["Approved", "success"], rejected: ["Rejected", "danger"], suspended: ["Suspended", "danger"] },
+  apiOrder: {
+    order_placed: ["Placed", "info"],
+    order_confirmed: ["Confirmed", "info"],
+    preparing: ["Preparing", "info"],
+    ready_for_dispatch: ["Ready for dispatch", "info"],
+    out_for_delivery: ["Out for delivery", "info"],
+    delivered: ["Delivered", "success"],
+    cancelled: ["Cancelled", "neutral"],
+  },
+  apiSellerOrder: { pending: ["Pending", "warning"], confirmed: ["Accepted", "info"], packed: ["Packed", "info"], shipped: ["Shipped", "info"], delivered: ["Delivered", "success"], cancelled: ["Cancelled", "neutral"] },
+  apiPayment: { pending: ["Payment pending", "warning"], paid: ["Paid", "success"], failed: ["Payment failed", "danger"], refund_pending: ["Refund pending", "info"], refunded: ["Refunded", "info"], void: ["Void", "neutral"] },
+  apiRefund: { requested: ["Requested", "warning"], processed: ["Processed", "success"] },
+  apiEarning: { pending: ["In return window", "neutral"], eligible: ["Eligible", "info"], processing: ["In settlement", "info"], paid: ["Paid", "success"], reversed: ["Reversed", "danger"] },
+  apiSettlement: { processing: ["Transfer in progress", "info"], paid: ["Paid", "success"], failed: ["Failed", "danger"] },
+  apiPayoutRequest: { requested: ["Requested", "warning"], approved: ["Approved", "info"], rejected: ["Rejected", "danger"], paid: ["Paid", "success"] },
+  apiPartner: { pending: ["Pending approval", "warning"], approved: ["Approved", "success"], rejected: ["Rejected", "danger"] },
+  apiAvailability: { available: ["Available", "success"], unavailable: ["Unavailable", "neutral"] },
+  apiDelivery: { assigned: ["Assigned", "info"], out_for_delivery: ["Out for delivery", "info"], delivered: ["Delivered", "success"], cancelled: ["Cancelled", "neutral"] },
+  apiPolicy: { draft: ["Draft", "warning"], published: ["Published", "success"] },
+  apiReport: { ok: ["Available", "success"], needs_clarification: ["Needs clarification", "warning"], not_available: ["Not available", "neutral"] },
 } as const satisfies Record<string, Record<string, readonly [string, Tone]>>;
 
 export type StatusDomain = keyof typeof META;

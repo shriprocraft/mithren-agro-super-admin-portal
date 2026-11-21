@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger, Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { downloadCsv, toCsv, type CsvColumn } from "@/lib/csv";
-import { DATA_START, presetRange, type DateRange, type RangePreset } from "@/lib/dates";
+import { DATA_START, liveRange, presetRange, type DateRange, type RangePreset } from "@/lib/dates";
 import { formatDate } from "@/lib/format";
 import { Field } from "./field";
 import { useToast } from "./toast";
@@ -53,6 +53,7 @@ const PRESETS: { value: Exclude<RangePreset, "custom">; label: string }[] = [
   { value: "90d", label: "Last 90 days" },
   { value: "all", label: "All demo data" },
 ];
+const LIVE_PRESETS: typeof PRESETS = [...PRESETS.slice(0, 3), { value: "all", label: "Last 12 months" }];
 
 /** "29 Sept – 28 Oct 2026" (year shown once when both dates share it), so the trigger never truncates. */
 function compactRange(range: DateRange): string {
@@ -63,14 +64,16 @@ const sameRange = (a: DateRange, b: DateRange) => a.from === b.from && a.to === 
 const isRealDate = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) && new Date(`${v}T00:00:00Z`).toISOString().startsWith(v);
 
 /**
- * Branded date-range selector. Presets count back from the fixed demo reference date. "Custom range"
- * opens a popover with Start/End dates; the range is only applied after validation, so an invalid
- * entry never changes the data on screen.
+ * Branded date-range selector. Presets count back from the fixed demo reference date, or from today for live
+ * API data (`live`, at most the API's 366 days). "Custom range" opens a popover with Start/End dates; the range
+ * is only applied after validation, so an invalid entry never changes the data on screen.
  */
-export function DateRangeFilter({ value, onChange, className, label = "Date range" }: { value: DateRange; onChange: (range: DateRange) => void; className?: string; label?: string }) {
+export function DateRangeFilter({ value, onChange, className, label = "Date range", live = false }: { value: DateRange; onChange: (range: DateRange) => void; className?: string; label?: string; live?: boolean }) {
   const toast = useToast();
   const id = React.useId();
-  const [preset, setPreset] = React.useState<RangePreset>(() => PRESETS.find((p) => sameRange(presetRange(p.value), value))?.value ?? "custom");
+  const presets = live ? LIVE_PRESETS : PRESETS;
+  const rangeFor = live ? liveRange : presetRange;
+  const [preset, setPreset] = React.useState<RangePreset>(() => presets.find((p) => sameRange(rangeFor(p.value), value))?.value ?? "custom");
   const [customOpen, setCustomOpen] = React.useState(false);
   const openingCustom = React.useRef(false);
 
@@ -83,7 +86,7 @@ export function DateRangeFilter({ value, onChange, className, label = "Date rang
     }
     const p = next as Exclude<RangePreset, "custom">;
     setPreset(p);
-    onChange(presetRange(p));
+    onChange(rangeFor(p));
   };
 
   return (
@@ -107,7 +110,7 @@ export function DateRangeFilter({ value, onChange, className, label = "Date rang
                   }
                 }}
               >
-                {PRESETS.map((p) => (
+                {presets.map((p) => (
                   <SelectItem key={p.value} value={p.value}>
                     {p.label}
                   </SelectItem>
@@ -130,6 +133,7 @@ export function DateRangeFilter({ value, onChange, className, label = "Date rang
         <PopoverContent aria-label="Custom date range">
           {customOpen && (
             <CustomRangeForm
+              live={live}
               initial={value}
               onCancel={() => setCustomOpen(false)}
               onApply={(range) => {
@@ -146,7 +150,7 @@ export function DateRangeFilter({ value, onChange, className, label = "Date rang
   );
 }
 
-function CustomRangeForm({ initial, onApply, onCancel }: { initial: DateRange; onApply: (range: DateRange) => void; onCancel: () => void }) {
+function CustomRangeForm({ initial, onApply, onCancel, live }: { initial: DateRange; onApply: (range: DateRange) => void; onCancel: () => void; live: boolean }) {
   const [from, setFrom] = React.useState(initial.from);
   const [to, setTo] = React.useState(initial.to);
   const [errors, setErrors] = React.useState<{ from?: string; to?: string }>({});
@@ -158,6 +162,7 @@ function CustomRangeForm({ initial, onApply, onCancel }: { initial: DateRange; o
       to: !to ? "Choose an end date." : !isRealDate(to) ? "Enter a valid end date." : undefined,
     };
     if (!next.from && !next.to && to < from) next.to = "The end date must be on or after the start date.";
+    if (live && !next.from && !next.to && Date.parse(to) - Date.parse(from) >= 366 * 86_400_000) next.from = "Choose at most 366 days.";
     setErrors(next);
     if (next.from || next.to) return;
     onApply({ from, to });
@@ -167,7 +172,9 @@ function CustomRangeForm({ initial, onApply, onCancel }: { initial: DateRange; o
     <form onSubmit={submit} noValidate className="grid gap-4">
       <div>
         <p className="font-semibold text-foreground">Custom date range</p>
-        <p className="mt-0.5 text-[13px] text-muted-foreground">Demo data runs from {formatDate(DATA_START)} to {formatDate(presetRange("all").to)}.</p>
+        <p className="mt-0.5 text-[13px] text-muted-foreground">
+          {live ? "Dates are IST calendar days. Choose at most 366 days." : `Demo data runs from ${formatDate(DATA_START)} to ${formatDate(presetRange("all").to)}.`}
+        </p>
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Start date" required error={errors.from} hint="DD/MM/YYYY">

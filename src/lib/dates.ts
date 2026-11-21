@@ -47,3 +47,26 @@ export function scheduleState(startsAt: string, endsAt: string): "scheduled" | "
   if (today > endsAt.slice(0, 10)) return "ended";
   return "running";
 }
+
+/** Today's IST calendar day (the API's date ranges are IST days too). */
+export function istToday(): string {
+  return istDay(new Date().toISOString());
+}
+
+/**
+ * Ranges for live API data, counted back from today (IST). "all" is the API's longest range, 366 days.
+ */
+export function liveRange(preset: Exclude<RangePreset, "custom">): DateRange {
+  const to = istToday();
+  const ref = Date.parse(`${to}T00:00:00Z`);
+  const days = preset === "7d" ? 7 : preset === "30d" ? 30 : preset === "90d" ? 90 : 366;
+  return { from: ymd(ref - (days - 1) * DAY), to };
+}
+
+/** Schedule state of a dated item relative to today (live data): pure date comparison, no business rule. */
+export function liveScheduleState(startsAt: string, endsAt: string): "scheduled" | "running" | "ended" {
+  const now = Date.now();
+  if (now < Date.parse(startsAt)) return "scheduled";
+  if (now > Date.parse(endsAt)) return "ended";
+  return "running";
+}

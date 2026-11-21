@@ -3,7 +3,7 @@
 import * as React from "react";
 import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Eye, EyeOff, FlaskConical, KeyRound, Lock, Mail } from "lucide-react";
+import { Eye, EyeOff, KeyRound, Lock, Mail } from "lucide-react";
 import { Field } from "@/components/admin/field";
 import { InlineAlert, LoadingState } from "@/components/admin/primitives";
 import { BrandLogo } from "@/components/shell/brand-logo";
@@ -12,19 +12,20 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { brandAssets } from "@/config/brand";
-import { demoAdminAccount } from "@/config/demo-auth";
-import { EMAIL_PATTERN, mockSignIn, safeNextPath, useSession, validateLogin, type LoginErrors } from "@/lib/auth/session";
-import { recordSignIn } from "@/lib/mock/actions";
-import { runAs } from "@/lib/store/demo-store";
+import { ApiError } from "@/lib/api/client";
+import { EMAIL_PATTERN, safeNextPath, signIn, useSession, validateLogin, type LoginErrors } from "@/lib/auth/session";
 
-/** Simulated network latency so the loading state is visible; no request is actually made. */
-const MOCK_LATENCY_MS = 500;
+const NOTICES: Record<string, { tone: "warning" | "danger"; title: string; body: string }> = {
+  expired: { tone: "warning", title: "Your session ended", body: "For security, admin sessions end after 30 minutes without activity or 12 hours in total. Sign in again to continue." },
+  unreachable: { tone: "danger", title: "The admin API couldn't be reached", body: "Check your connection, or ask the platform team whether the API is running, then try again." },
+};
 
 export function LoginView() {
   const router = useRouter();
   const params = useSearchParams();
   const session = useSession();
   const next = safeNextPath(params.get("next"));
+  const notice = NOTICES[params.get("reason") ?? ""];
 
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
@@ -41,8 +42,9 @@ export function LoginView() {
     if (session.status === "signed_in" && !submitting) router.replace(next);
   }, [session.status, submitting, router, next]);
 
-  const submit = (event: React.FormEvent) => {
+  const submit = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (submitting) return;
     setFailure(null);
     const found = validateLogin(email, password);
     setErrors(found);
@@ -50,18 +52,17 @@ export function LoginView() {
     if (found.password) return passwordRef.current?.focus();
 
     setSubmitting(true);
-    window.setTimeout(() => {
-      const signedIn = mockSignIn(email, password);
-      if (!signedIn) {
-        setSubmitting(false);
-        setFailure("The email or password is incorrect for this demo.");
-        setPassword("");
-        passwordRef.current?.focus();
-        return;
-      }
-      runAs({ id: signedIn.staffId, name: signedIn.name }, recordSignIn, { event: "sign_in" });
+    try {
+      await signIn(email, password);
       router.replace(next);
-    }, MOCK_LATENCY_MS);
+    } catch (error) {
+      setSubmitting(false);
+      // The server gives one answer for a wrong email or password, and its own message for a locked account,
+      // too many attempts or an unreachable API.
+      setFailure(error instanceof ApiError ? error.message : "Sign-in failed. Try again.");
+      setPassword("");
+      passwordRef.current?.focus();
+    }
   };
 
   if (session.status === "signed_in" && !submitting) return <LoadingState label="Opening the dashboard…" fullHeight />;
@@ -90,6 +91,11 @@ export function LoginView() {
               </div>
 
               <form onSubmit={submit} noValidate className="mt-7 grid gap-4" aria-describedby={failure ? "login-failure" : undefined}>
+                {notice && !failure && (
+                  <InlineAlert tone={notice.tone} title={notice.title}>
+                    {notice.body}
+                  </InlineAlert>
+                )}
                 {failure && (
                   <div id="login-failure">
                     <InlineAlert tone="danger" title="Sign-in failed">
@@ -159,22 +165,6 @@ export function LoginView() {
                 </Button>
               </form>
             </div>
-
-            <aside aria-labelledby="demo-access-title" className="mt-4 rounded-2xl border border-info/20 bg-card px-5 py-4 text-[13px] leading-relaxed">
-              <h2 id="demo-access-title" className="flex items-center gap-2 font-sans font-semibold text-foreground">
-                <FlaskConical className="size-4 text-info" aria-hidden="true" />
-                Demo access (mock authentication)
-              </h2>
-              <p className="mt-1 text-muted-foreground">
-                This is a frontend-only demo. Credentials are checked in your browser, are visible to anyone using it, and provide no real security.
-              </p>
-              <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
-                <dt className="text-muted-foreground">Email</dt>
-                <dd className="font-medium break-all text-foreground">{demoAdminAccount.email}</dd>
-                <dt className="text-muted-foreground">Password</dt>
-                <dd className="font-medium text-foreground">{demoAdminAccount.password}</dd>
-              </dl>
-            </aside>
           </div>
         </div>
         <ForgotPasswordDialog open={forgotOpen} onOpenChange={setForgotOpen} initialEmail={email} />
@@ -211,13 +201,13 @@ function ForgotPasswordBody({ initialEmail, onClose }: { initialEmail: string; o
           <KeyRound className="size-5 text-primary" aria-hidden="true" />
           Reset your password
         </DialogTitle>
-        <DialogDescription>Password reset is simulated in this demo.</DialogDescription>
+        <DialogDescription>Self-service password reset isn&apos;t available for admin accounts yet.</DialogDescription>
       </DialogHeader>
       {done ? (
         <>
-          <InlineAlert tone="info" title="Demo outcome: no email was sent">
-            In the real application, a reset link would be emailed to <strong className="break-all">{email.trim()}</strong> if it belongs to an administrator. This demo has no email
-            provider, so nothing was sent. Use the demo credentials shown on the sign-in page.
+          <InlineAlert tone="info" title="No email was sent">
+            Admin passwords can&apos;t be reset from this page yet. Ask a super admin on the platform team to reset the password for{" "}
+            <strong className="break-all">{email.trim()}</strong>. After several wrong passwords an account is locked for 15 minutes, then you can try again.
           </InlineAlert>
           <DialogFooter>
             <Button onClick={onClose}>Back to sign in</Button>
@@ -241,7 +231,7 @@ function ForgotPasswordBody({ initialEmail, onClose }: { initialEmail: string; o
             <Button variant="outline" onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit">Simulate reset request</Button>
+            <Button type="submit">Continue</Button>
           </DialogFooter>
         </form>
       )}
