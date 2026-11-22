@@ -50,8 +50,17 @@ npm install
 npm run dev          # http://localhost:3100  (opens on /admin → redirected to /admin/login)
 ```
 
-The backend must allow the portal's origin (its `CORS_ORIGINS` / `EXTRA_CORS_ORIGINS`), because the
-admin session is a cross-site, HttpOnly cookie and every change is checked against the Origin header.
+The backend must allow the portal's origin (its `CORS_ORIGINS` / `EXTRA_CORS_ORIGINS`), because every
+change is checked against the Origin header.
+
+**Production (Vercel).** Outside development the backend only issues a `Secure`, `SameSite=Lax`,
+host-only `__Host-` session cookie, which a browser won't send cross-site. So in production the portal
+proxies its own API calls:
+
+- `NEXT_PUBLIC_ADMIN_API_URL` is the portal's own origin, e.g. `https://mithren-agro-super-admin-portal.vercel.app`.
+- `BACKEND_ORIGIN` (server-side only) is the backend's origin. `next.config.ts` then rewrites
+  `/api/v1/admin/*` and `/static/uploads/*` to it, so the browser only ever talks to the portal.
+- Both are read at build time, so redeploy after changing either.
 
 Production build:
 
