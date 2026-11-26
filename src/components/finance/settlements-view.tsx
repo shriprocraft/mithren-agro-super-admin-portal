@@ -67,7 +67,7 @@ export function SettlementsView() {
     });
 
   const unsettledColumns: Column<Unsettled>[] = [
-    { key: "seller", header: "Seller", sortValue: (u) => u.seller.name, cell: (u) => <Link href={`/admin/sellers?seller=${u.seller.id}`} className="font-medium text-primary hover:underline">{u.seller.name ?? u.seller.id}</Link> },
+    { key: "seller", header: "Seller", sortValue: (u) => u.seller.name, cell: (u) => <Link href={`/admin/sellers/${u.seller.id}`} className="font-medium text-primary hover:underline">{u.seller.name ?? u.seller.id}</Link> },
     { key: "eligible", header: "Eligible", align: "right", sortValue: (u) => u.eligible_net_paise, cell: (u) => <div><p className="font-medium tabular-nums">{formatINR(u.eligible_net_paise)}</p><p className="text-xs text-muted-foreground">{u.eligible_count} order{u.eligible_count === 1 ? "" : "s"}</p></div> },
     { key: "pending", header: "In return window", align: "right", sortValue: (u) => u.pending_net_paise, cell: (u) => <div><p className="tabular-nums">{formatINR(u.pending_net_paise)}</p><p className="text-xs text-muted-foreground">{u.pending_count} order{u.pending_count === 1 ? "" : "s"}</p></div> },
     { key: "requests", header: "Open payout requests", align: "right", sortValue: (u) => u.open_payout_requests_paise, cell: (u) => formatINR(u.open_payout_requests_paise) },

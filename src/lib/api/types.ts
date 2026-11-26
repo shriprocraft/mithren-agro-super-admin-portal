@@ -116,6 +116,33 @@ export interface Seller {
   account_active: boolean;
 }
 
+/** A seller verification document (PAN, GST, FSSAI, organic certificate…). The file opens through a short-lived link. */
+export interface SellerDocument {
+  id: string;
+  doc_type: string;
+  label: string;
+  file_name: string;
+  content_type: string;
+  size_bytes: number;
+  doc_number: string | null;
+  expires_on: string | null;
+  status: "pending" | "verified" | "rejected" | string;
+  review_note: string | null;
+  reviewed_at: string | null;
+  uploaded_at: string | null;
+  /** Set when a newer upload of the same type replaced this one. */
+  replaced_at: string | null;
+  storage: "cloudinary" | "local" | string;
+}
+
+export interface DocumentLink {
+  url: string;
+  expires_in: number | null;
+  content_type: string;
+  file_name: string;
+}
+
+/** Everything the seller submitted, unmasked. */
 export interface SellerDetail extends Seller {
   address_line1: string | null;
   pincode: string | null;
@@ -124,9 +151,23 @@ export interface SellerDetail extends Seller {
   bank_account_holder: string | null;
   bank_ifsc: string | null;
   bank_account_last4: string | null;
+  /** The Seller App keeps only the last four digits unless account-number encryption is set up. */
+  bank_account_number_stored: boolean;
   rejection_reason: string | null;
   suspension_reason: string | null;
   history: { from_status: string; to_status: string; at: string; by: string | null; note: string | null }[];
+  shop_description: string | null;
+  pickup_address: string | null;
+  pickup_pincode: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  account: { full_name: string; email: string; phone: string; created_at: string | null; last_login_at: string | null } | null;
+  /** The Seller App registration wizard's answers, exactly as saved (camelCase keys). */
+  registration: { step: number; answers: Record<string, unknown>; started_at: string | null; updated_at: string | null } | null;
+  categories: { slug: string; name: string | null; chosen_at: string | null }[];
+  documents: SellerDocument[];
+  /** Whether the API can open documents kept in Cloudinary (it needs the Seller App's Cloudinary settings). */
+  documents_viewable: boolean;
 }
 
 // ---------------------------------------------------------------- products
@@ -159,14 +200,52 @@ export interface Product {
   reviewed_at: string | null;
 }
 
+export interface ProductVariant {
+  id: string;
+  label: string;
+  sku: string;
+  price_paise: number;
+  mrp_paise: number | null;
+  stock: number;
+  size: string | null;
+  pack_size: string | null;
+  unit: string | null;
+}
+
+export interface ProductSellerDetail {
+  id: string;
+  shop_name: string | null;
+  owner_name: string | null;
+  email: string | null;
+  phone: string | null;
+  city: string | null;
+  state: string | null;
+  status: string;
+  registration_number: string | null;
+  claims_organic: boolean | null;
+  organic_cert_body: string | null;
+  organic_cert_number: string | null;
+  organic_cert_issued: string | null;
+  organic_cert_expires: string | null;
+}
+
 export interface ProductDetail extends Product {
   description: string | null;
   images: string[];
-  variants: { id: string; label: string; sku: string; price_paise: number; mrp_paise: number | null; stock: number }[];
+  variants: ProductVariant[];
   rejection_reason: string | null;
   moderation_note: string | null;
   reviewed_by: string | null;
   seller_portal: Record<string, unknown>;
+  /** Every listing detail the seller entered (products.portal_meta), as saved. */
+  listing_details: Record<string, unknown>;
+  organic_claim: string | null;
+  certificate_id: string | null;
+  seller_detail: ProductSellerDetail | null;
+  /** The seller's organic and compliance documents. */
+  documents: SellerDocument[];
+  documents_viewable: boolean;
+  updated_at: string | null;
 }
 
 export interface InventoryAlert {

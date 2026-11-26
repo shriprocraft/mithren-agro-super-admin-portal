@@ -43,6 +43,7 @@ import type {
   Review,
   Seller,
   SellerDetail,
+  DocumentLink,
   Settings,
   Settlement,
   SettlementDetail,
@@ -92,6 +93,8 @@ export const sellersApi = {
   reject: (sellerId: string, reason: string) => api.post<SellerDetail>(`/sellers/${id(sellerId)}/reject`, { reason }),
   suspend: (sellerId: string, reason: string) => api.post<SellerDetail>(`/sellers/${id(sellerId)}/suspend`, { reason }),
   reinstate: (sellerId: string, note?: string) => api.post<SellerDetail>(`/sellers/${id(sellerId)}/reinstate`, { note: note || null }),
+  /** A link that opens one of the seller's documents: signed for a few minutes, so ask for a fresh one each time. */
+  documentLink: (sellerId: string, documentId: string) => api.get<DocumentLink>(`/sellers/${id(sellerId)}/documents/${id(documentId)}/file`),
 };
 
 export const productsApi = {

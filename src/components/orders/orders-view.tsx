@@ -196,7 +196,7 @@ function OrderDetail({ order, audit, onCancel }: { order: OrderDetailData; audit
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <p className="font-medium">{s.order_number}</p>
-                  <Link href={`/admin/sellers?seller=${s.seller_id}`} className="text-xs text-primary hover:underline">{s.shop_name ?? s.seller_id}</Link>
+                  <Link href={`/admin/sellers/${s.seller_id}`} className="text-xs text-primary hover:underline">{s.shop_name ?? s.seller_id}</Link>
                 </div>
                 <StatusBadge domain="apiSellerOrder" value={s.status} />
               </div>

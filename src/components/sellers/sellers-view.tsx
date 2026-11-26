@@ -2,13 +2,12 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { ClipboardCheck } from "lucide-react";
 import { ApiView } from "@/components/admin/api-state";
 import { DataTable, RowLink, type Column } from "@/components/admin/data-table";
 import { ClearFilters, FilterSelect, SearchField, Toolbar } from "@/components/admin/filters";
 import { Card, EmptyState, PageHeader, StatusBadge } from "@/components/admin/primitives";
-import { useAdmin } from "@/components/admin/use-admin";
 import { buttonVariants } from "@/components/ui/button";
 import { sellersApi } from "@/lib/api/admin";
 import { useApi } from "@/lib/api/hooks";
@@ -16,15 +15,19 @@ import type { Seller } from "@/lib/api/types";
 import { formatDate } from "@/lib/format";
 import { statusOptions } from "@/lib/status";
 import { matchesSearch } from "@/lib/table";
-import { SellerDetailDrawer } from "./seller-detail";
 
 export function SellersView({ mode }: { mode: "all" | "approvals" }) {
-  const { attempt, confirm, confirmDialog } = useAdmin();
+  const router = useRouter();
   const params = useSearchParams();
   const [query, setQuery] = React.useState("");
   const [status, setStatus] = React.useState(mode === "approvals" ? "pending" : "");
   const [state, setState] = React.useState("");
-  const [selectedId, setSelectedId] = React.useState<string | null>(params.get("seller"));
+  // Old links (/admin/sellers?seller=<id>) open the seller's review page.
+  const legacy = params.get("seller");
+  React.useEffect(() => {
+    if (legacy) router.replace(`/admin/sellers/${encodeURIComponent(legacy)}`);
+  }, [legacy, router]);
+  const reviewHref = (s: Seller) => `/admin/sellers/${encodeURIComponent(s.id)}${mode === "approvals" ? "?from=approvals" : ""}`;
   const list = useApi(() => sellersApi.list(), []);
   const sellers = React.useMemo(() => list.data?.items ?? [], [list.data]);
 
@@ -42,7 +45,7 @@ export function SellersView({ mode }: { mode: "all" | "approvals" }) {
   const columns: Column<Seller>[] =
     mode === "approvals"
       ? [
-          { key: "name", header: "Applicant", sortValue: (s) => s.shop_name, cell: (s) => <RowLink onClick={() => setSelectedId(s.id)} sub={where(s)}>{name(s)}</RowLink> },
+          { key: "name", header: "Applicant", sortValue: (s) => s.shop_name, cell: (s) => <RowLink href={reviewHref(s)} sub={where(s)}>{name(s)}</RowLink> },
           { key: "owner", header: "Owner", sortValue: (s) => s.owner_name, cell: (s) => s.owner_name ?? "—" },
           { key: "applied", header: "Applied", sortValue: (s) => s.applied_at, cell: (s) => formatDate(s.applied_at) },
           { key: "products", header: "Products", align: "right", sortValue: (s) => s.product_count, cell: (s) => s.product_count },
@@ -53,15 +56,15 @@ export function SellersView({ mode }: { mode: "all" | "approvals" }) {
             srOnlyHeader: true,
             align: "right",
             cell: (s) => (
-              <button type="button" onClick={() => setSelectedId(s.id)} className={buttonVariants({ size: "sm", variant: s.status === "pending" ? "default" : "outline" })}>
+              <Link href={reviewHref(s)} className={buttonVariants({ size: "sm", variant: s.status === "pending" ? "default" : "outline" })}>
                 {s.status === "pending" ? "Review" : "View"}
                 <span className="sr-only"> {name(s)}</span>
-              </button>
+              </Link>
             ),
           },
         ]
       : [
-          { key: "name", header: "Seller", sortValue: (s) => s.shop_name, cell: (s) => <RowLink onClick={() => setSelectedId(s.id)} sub={s.owner_name ?? s.id}>{name(s)}</RowLink> },
+          { key: "name", header: "Seller", sortValue: (s) => s.shop_name, cell: (s) => <RowLink href={reviewHref(s)} sub={s.owner_name ?? s.id}>{name(s)}</RowLink> },
           { key: "location", header: "Location", sortValue: (s) => s.city, cell: where },
           { key: "products", header: "Products", align: "right", sortValue: (s) => s.product_count, cell: (s) => s.product_count },
           { key: "applied", header: "Applied", sortValue: (s) => s.applied_at, cell: (s) => formatDate(s.applied_at) },
@@ -76,7 +79,7 @@ export function SellersView({ mode }: { mode: "all" | "approvals" }) {
         description={
           mode === "approvals"
             ? "Review seller applications, then approve or reject with a reason. Every decision is recorded in the seller's status history and the audit log."
-            : "All marketplace sellers with their status and products. Suspend or reinstate from a seller's details."
+            : "All marketplace sellers with their status and products. Open a seller to see everything they submitted, then suspend or reinstate there."
         }
         actions={
           mode === "all" ? (
@@ -116,8 +119,6 @@ export function SellersView({ mode }: { mode: "all" | "approvals" }) {
           }
         </ApiView>
       </Card>
-      <SellerDetailDrawer sellerId={selectedId} onClose={() => setSelectedId(null)} onChanged={list.reload} attempt={attempt} confirm={confirm} />
-      {confirmDialog}
     </>
   );
 }

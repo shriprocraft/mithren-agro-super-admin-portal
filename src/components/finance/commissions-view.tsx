@@ -56,7 +56,7 @@ export function CommissionsView() {
   ];
   const recordColumns: Column<Earning>[] = [
     { key: "order", header: "Seller order", sortValue: (e) => e.order_number, cell: (e) => <span className="font-medium">{e.order_number}</span> },
-    { key: "seller", header: "Seller", sortValue: (e) => e.seller.name, cell: (e) => <Link href={`/admin/sellers?seller=${e.seller.id}`} className="text-primary hover:underline">{e.seller.name ?? e.seller.id}</Link> },
+    { key: "seller", header: "Seller", sortValue: (e) => e.seller.name, cell: (e) => <Link href={`/admin/sellers/${e.seller.id}`} className="text-primary hover:underline">{e.seller.name ?? e.seller.id}</Link> },
     { key: "delivered", header: "Delivered", sortValue: (e) => e.delivered_at, cell: (e) => formatDate(e.delivered_at) },
     { key: "gross", header: "Gross", align: "right", sortValue: (e) => e.gross_paise, cell: (e) => formatINR(e.gross_paise) },
     { key: "rate", header: "Rate", align: "right", sortValue: (e) => e.commission_rate_bp, cell: (e) => formatBp(e.commission_rate_bp) },

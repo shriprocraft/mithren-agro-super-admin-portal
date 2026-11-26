@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { cn } from "cn";
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, SearchX } from "lucide-react";
 import { paginate, sortRows, type SortState, type SortValue } from "@/lib/table";
@@ -142,12 +143,21 @@ export function Pagination({ page, pageCount, total, start, shown, onPage }: { p
 }
 
 /** A cell button that opens a record's detail view; keeps rows keyboard-accessible. */
-export function RowLink({ onClick, children, sub }: { onClick: () => void; children: React.ReactNode; sub?: React.ReactNode }) {
+const ROW_LINK = "cursor-pointer rounded-md text-left font-medium whitespace-nowrap text-primary underline-offset-4 hover:text-primary-hover hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none";
+
+/** The row's main link: a page link (`href`) or an action that opens something in place (`onClick`). */
+export function RowLink({ onClick, href, children, sub }: { onClick?: () => void; href?: string; children: React.ReactNode; sub?: React.ReactNode }) {
   return (
     <div className="min-w-0">
-      <button type="button" onClick={onClick} className="cursor-pointer rounded-md text-left font-medium whitespace-nowrap text-primary underline-offset-4 hover:text-primary-hover hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
-        {children}
-      </button>
+      {href ? (
+        <Link href={href} className={ROW_LINK}>
+          {children}
+        </Link>
+      ) : (
+        <button type="button" onClick={onClick} className={ROW_LINK}>
+          {children}
+        </button>
+      )}
       {sub && <div className="mt-0.5 text-xs text-muted-foreground">{sub}</div>}
     </div>
   );

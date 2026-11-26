@@ -9,7 +9,6 @@ import { ApiView } from "@/components/admin/api-state";
 import { DataTable, RowLink, type Column } from "@/components/admin/data-table";
 import { ClearFilters, FilterSelect, SearchField, Toolbar } from "@/components/admin/filters";
 import { Badge, Card, EmptyState, PageHeader, StatusBadge } from "@/components/admin/primitives";
-import { useAdmin } from "@/components/admin/use-admin";
 import { buttonVariants } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/controls";
 import { productsApi } from "@/lib/api/admin";
@@ -18,12 +17,10 @@ import type { InventoryAlert, Product } from "@/lib/api/types";
 import { formatDate, formatINR } from "@/lib/format";
 import { statusOptions } from "@/lib/status";
 import { matchesSearch } from "@/lib/table";
-import { ProductDetailDrawer } from "./product-detail";
 
 const categoryName = (p: Product) => p.catalog_category?.name ?? p.category;
 
 export function ProductsView({ mode }: { mode: "all" | "approvals" }) {
-  const { attempt, confirm, confirmDialog } = useAdmin();
   const params = useSearchParams();
   const router = useRouter();
   const [query, setQuery] = React.useState("");
@@ -31,7 +28,12 @@ export function ProductsView({ mode }: { mode: "all" | "approvals" }) {
   const [approval, setApproval] = React.useState(mode === "approvals" ? "pending" : "");
   const [listing, setListing] = React.useState("");
   const [seller, setSeller] = React.useState("");
-  const [selectedId, setSelectedId] = React.useState<string | null>(params.get("product"));
+  // Old links (/admin/products?product=<id>) open the product's review page.
+  const legacy = params.get("product");
+  React.useEffect(() => {
+    if (legacy) router.replace(`/admin/products/${encodeURIComponent(legacy)}`);
+  }, [legacy, router]);
+  const reviewHref = (productId: string) => `/admin/products/${encodeURIComponent(productId)}${mode === "approvals" ? "?from=approvals" : ""}`;
   const view = mode === "all" ? (params.get("view") ?? "catalogue") : "catalogue";
   const list = useApi(() => productsApi.list(), []);
   const alerts = useApi(() => (mode === "all" ? productsApi.inventoryAlerts() : Promise.resolve([] as InventoryAlert[])), [mode]);
@@ -51,7 +53,7 @@ export function ProductsView({ mode }: { mode: "all" | "approvals" }) {
   const productCell = (p: Product) => (
     <div className="flex items-center gap-3">
       <ApiImage src={p.image} alt="" className="size-10 shrink-0 rounded-lg border border-border" />
-      <RowLink onClick={() => setSelectedId(p.id)} sub={`${p.variant_count} option${p.variant_count === 1 ? "" : "s"}`}>{p.title}</RowLink>
+      <RowLink href={reviewHref(p.id)} sub={`${p.variant_count} option${p.variant_count === 1 ? "" : "s"}`}>{p.title}</RowLink>
     </div>
   );
 
@@ -69,10 +71,10 @@ export function ProductsView({ mode }: { mode: "all" | "approvals" }) {
             srOnlyHeader: true,
             align: "right",
             cell: (p) => (
-              <button type="button" onClick={() => setSelectedId(p.id)} className={buttonVariants({ size: "sm", variant: p.approval_status === "pending" ? "default" : "outline" })}>
+              <Link href={reviewHref(p.id)} className={buttonVariants({ size: "sm", variant: p.approval_status === "pending" ? "default" : "outline" })}>
                 {p.approval_status === "pending" ? "Review" : "View"}
                 <span className="sr-only"> {p.title}</span>
-              </button>
+              </Link>
             ),
           },
         ]
@@ -125,11 +127,6 @@ export function ProductsView({ mode }: { mode: "all" | "approvals" }) {
       }
     </ApiView>
   );
-  const changed = () => {
-    list.reload();
-    alerts.reload();
-  };
-
   return (
     <>
       <PageHeader
@@ -166,12 +163,10 @@ export function ProductsView({ mode }: { mode: "all" | "approvals" }) {
             </Card>
           </TabsContent>
           <TabsContent value="low-stock">
-            <AlertsTab state={alerts} onOpen={setSelectedId} />
+            <AlertsTab state={alerts} onOpen={(productId) => router.push(reviewHref(productId))} />
           </TabsContent>
         </Tabs>
       )}
-      <ProductDetailDrawer productId={selectedId} onClose={() => setSelectedId(null)} onChanged={changed} attempt={attempt} confirm={confirm} />
-      {confirmDialog}
     </>
   );
 }
