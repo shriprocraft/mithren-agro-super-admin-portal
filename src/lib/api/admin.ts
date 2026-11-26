@@ -43,6 +43,11 @@ import type {
   Review,
   Seller,
   SellerDetail,
+  PartnerCreateInput,
+  PartnerProfileInput,
+  PartnerWithCredentials,
+  ProvisionedPartner,
+  ProvisionedPartnerDetail,
   DocumentLink,
   Settings,
   Settlement,
@@ -195,6 +200,18 @@ export const settlementsApi = {
   approveRequest: (requestId: string, note?: string) =>
     api.post<PayoutRequest>(`/settlements/payout-requests/${id(requestId)}/approve`, { note: note || null }),
   rejectRequest: (requestId: string, reason: string) => api.post<PayoutRequest>(`/settlements/payout-requests/${id(requestId)}/reject`, { reason }),
+};
+
+export const deliveryPartnersApi = {
+  list: (query: Query = {}) => getAll<ProvisionedPartner>("/delivery-partners", query),
+  get: (partnerId: string) => api.get<ProvisionedPartnerDetail>(`/delivery-partners/${id(partnerId)}`),
+  create: (body: PartnerCreateInput) => api.post<PartnerWithCredentials>("/delivery-partners", body),
+  update: (partnerId: string, body: PartnerProfileInput) => api.patch<ProvisionedPartnerDetail>(`/delivery-partners/${id(partnerId)}`, body),
+  setAccess: (partnerId: string, status: "active" | "suspended", reason?: string) =>
+    api.patch<ProvisionedPartnerDetail>(`/delivery-partners/${id(partnerId)}`, { account_status: status, reason: reason || null }),
+  /** Without a password, the API generates a strong one. */
+  resetPassword: (partnerId: string, password?: string) =>
+    api.post<PartnerWithCredentials>(`/delivery-partners/${id(partnerId)}/reset-password`, password ? { password } : {}),
 };
 
 export const deliveryApi = {

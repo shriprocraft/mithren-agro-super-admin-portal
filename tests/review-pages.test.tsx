@@ -92,7 +92,9 @@ const product: ProductDetail = {
 };
 
 describe("product review page", () => {
-  beforeEach(() => api.productGet.mockResolvedValue(product));
+  beforeEach(() => {
+    api.productGet.mockResolvedValue(product);
+  });
 
   it("highlights the organic claim, flags a missing certificate and shows every image and listing detail", async () => {
     search.set("from", "approvals");

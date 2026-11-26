@@ -57,6 +57,7 @@ const META = {
   // Live Super Admin API states (marketplace pages).
   apiCustomer: { active: ["Active", "success"], restricted: ["Restricted", "danger"], suspended: ["Suspended", "danger"], closed: ["Closed", "neutral"] },
   apiSeller: { pending: ["Pending approval", "warning"], approved: ["Approved", "success"], rejected: ["Rejected", "danger"], suspended: ["Suspended", "danger"] },
+  partnerAccess: { active: ["Active", "success"], suspended: ["Suspended", "danger"] },
   sellerDocument: { pending: ["Not reviewed", "warning"], verified: ["Verified", "success"], rejected: ["Rejected", "danger"] },
   organicClaim: { certified: ["Organic: certified", "success"], in_conversion: ["Organic: in conversion", "warning"], none: ["No organic claim", "neutral"] },
   apiOrder: {

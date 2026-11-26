@@ -545,12 +545,12 @@ export interface DeliveryPartner {
   name: string;
   email: string | null;
   phone: string | null;
-  vehicle_type: string;
-  vehicle_number: string;
+  vehicle_type: string | null;
+  vehicle_number: string | null;
   driving_license: string | null;
-  bank_account: string;
-  ifsc_code: string;
-  identity: string;
+  bank_account: string | null;
+  ifsc_code: string | null;
+  identity: string | null;
   approval_status: "pending" | "approved" | "rejected";
   availability_status: "available" | "unavailable";
   zones: ZoneRef[];
@@ -563,6 +563,78 @@ export interface DeliveryPartner {
 export interface DeliveryPartnerDetail extends DeliveryPartner {
   assignments: { seller_order_number: string; customer_order_number: string | null; delivery_status: string; assigned_at: string | null; delivered_at: string | null; pincode: string }[];
   approval_enforced: false;
+}
+
+// ---------------------------------------------------------------- delivery partner provisioning
+
+export type PartnerAccountStatus = "active" | "suspended";
+export type VehicleType = "bike" | "scooter" | "ev";
+
+/** A delivery partner created and managed by the Super Admin (unmasked). */
+export interface ProvisionedPartner {
+  id: string;
+  full_name: string;
+  /** The login ID: an Indian mobile number in +91 form. */
+  phone: string;
+  email: string | null;
+  vehicle_type: VehicleType | null;
+  vehicle_number: string | null;
+  account_status: PartnerAccountStatus;
+  approval_status: "pending" | "approved" | "rejected";
+  availability_status: "available" | "unavailable";
+  pincodes: string[];
+  active_orders: number;
+  delivered_orders: number;
+  must_change_password: boolean;
+  last_login_at: string | null;
+  created_at: string;
+  /** False for partners who registered through the Delivery app before sign-up closed. */
+  provisioned_by_admin: boolean;
+}
+
+export interface ProvisionedPartnerDetail extends ProvisionedPartner {
+  driving_license_number: string | null;
+  bank_account_last4: string | null;
+  ifsc_code: string | null;
+  identity_type: string | null;
+  identity_last4: string | null;
+  offline_id_note: string | null;
+  created_by: string | null;
+  account_status_changed_at: string | null;
+  password_changed_at: string | null;
+  locked_until: string | null;
+  assignments: { seller_order_number: string; customer_order_number: string | null; delivery_status: string; assigned_at: string | null; delivered_at: string | null; pincode: string }[];
+}
+
+/** Shown once after creating a partner or resetting their password. */
+export interface PartnerCredentials {
+  login_id: string;
+  password: string;
+  portal_url: string | null;
+}
+
+export interface PartnerWithCredentials {
+  partner: ProvisionedPartnerDetail;
+  credentials: PartnerCredentials;
+}
+
+export interface PartnerProfileInput {
+  full_name?: string;
+  phone?: string;
+  email?: string | null;
+  vehicle_type?: VehicleType | null;
+  vehicle_number?: string | null;
+  driving_license_number?: string | null;
+  offline_id_note?: string | null;
+  pincodes?: string[];
+}
+
+export interface PartnerCreateInput extends PartnerProfileInput {
+  full_name: string;
+  phone: string;
+  pincodes: string[];
+  /** Leave out to have a strong password generated. */
+  password?: string;
 }
 
 export interface Zone {
