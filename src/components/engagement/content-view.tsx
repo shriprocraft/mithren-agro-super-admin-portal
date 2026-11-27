@@ -17,12 +17,18 @@ import type { Announcement, Contact, Content, Faq, HomepageSection, Policy } fro
 import { istDay, liveScheduleState } from "@/lib/dates";
 import { formatDate, formatDateTime } from "@/lib/format";
 
-/** Common storefront policy pages, offered when they don't exist yet. Their wording is always the admin's. */
+/**
+ * The storefront's pages, by the address the Customer App shows them at (GET /site-content/pages/{slug}),
+ * offered when they don't exist yet. Until a page is published, the Customer App keeps showing its own
+ * built-in text, so nothing goes blank. Their wording is always the admin's.
+ */
 const STARTER_POLICIES = [
+  { slug: "about-us", title: "About Us" },
   { slug: "privacy-policy", title: "Privacy Policy" },
-  { slug: "terms-of-service", title: "Terms of Service" },
-  { slug: "refund-policy", title: "Refund Policy" },
+  { slug: "terms-and-conditions", title: "Terms and Conditions" },
+  { slug: "cancellation-refund-policy", title: "Cancellation and Refund Policy" },
   { slug: "shipping-policy", title: "Shipping Policy" },
+  { slug: "return-policy", title: "Return Policy" },
 ];
 
 interface TabProps {
@@ -41,7 +47,7 @@ export function ContentView() {
           <Tabs defaultValue="homepage">
             <TabsList aria-label="Content sections">
               <TabsTrigger value="homepage">Homepage</TabsTrigger>
-              <TabsTrigger value="policies">Policy pages</TabsTrigger>
+              <TabsTrigger value="policies">Site pages</TabsTrigger>
               <TabsTrigger value="faqs">FAQs</TabsTrigger>
               <TabsTrigger value="contact">Contact details</TabsTrigger>
               <TabsTrigger value="announcements">Announcements</TabsTrigger>
@@ -120,7 +126,7 @@ function PoliciesTab({ content, reload }: TabProps) {
   const [customSlug, setCustomSlug] = React.useState("");
   const missing = STARTER_POLICIES.filter((s) => !content.policies.some((p) => p.slug === s.slug));
   return (
-    <Card title="Policy pages" description="Every save is kept as a new version; the latest one is current.">
+    <Card title="Site pages" description="About Us and the policy pages on the storefront. Every save is kept as a new version; the latest published one is live within a minute. Unpublished pages show the storefront's built-in text.">
       {content.policies.length ? (
         <ul className="grid gap-3 md:grid-cols-2">
           {content.policies.map((p) => (

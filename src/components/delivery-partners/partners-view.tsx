@@ -33,7 +33,8 @@ export function PartnersView() {
   const href = (p: ProvisionedPartner) => `/admin/delivery-partners/${encodeURIComponent(p.id)}`;
 
   const columns: Column<ProvisionedPartner>[] = [
-    { key: "name", header: "Partner", sortValue: (p) => p.full_name, cell: (p) => <RowLink href={href(p)} sub={<span className="font-mono">{p.phone}</span>}>{p.full_name}</RowLink> },
+    { key: "name", header: "Partner", sortValue: (p) => p.full_name, cell: (p) => <RowLink href={href(p)} sub={<span className="font-mono">{p.email ?? p.phone}</span>}>{p.full_name}</RowLink> },
+    { key: "phone", header: "Mobile", sortValue: (p) => p.phone, cell: (p) => <span className="font-mono text-xs">{p.phone}</span> },
     { key: "pincodes", header: "Serviceable pincodes", cell: (p) => <PincodeBadges codes={p.pincodes} max={4} /> },
     { key: "vehicle", header: "Vehicle", sortValue: (p) => p.vehicle_type, cell: (p) => (p.vehicle_type ? `${VEHICLES[p.vehicle_type] ?? p.vehicle_type}${p.vehicle_number ? ` · ${p.vehicle_number}` : ""}` : "—") },
     { key: "orders", header: "Active orders", align: "right", sortValue: (p) => p.active_orders, cell: (p) => p.active_orders },
@@ -56,7 +57,7 @@ export function PartnersView() {
       />
       <Card>
         <Toolbar>
-          <SearchField label="Search partners" placeholder="Name, mobile number or pincode" value={query} onChange={setQuery} />
+          <SearchField label="Search partners" placeholder="Name, email, mobile number or pincode" value={query} onChange={setQuery} />
           <FilterSelect label="Access" value={status} onChange={setStatus} options={[{ value: "active", label: "Active" }, { value: "suspended", label: "Suspended" }]} />
           <ClearFilters active={Boolean(query || status)} onClear={() => { setQuery(""); setStatus(""); }} />
         </Toolbar>

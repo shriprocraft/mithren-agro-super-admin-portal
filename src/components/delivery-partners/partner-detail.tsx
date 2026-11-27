@@ -94,7 +94,7 @@ function PartnerDetail({ partner, onChanged }: { partner: ProvisionedPartnerDeta
         description={
           <span className="flex flex-wrap items-center gap-2">
             <StatusBadge domain="partnerAccess" value={partner.account_status} />
-            <span className="font-mono">{partner.phone}</span>
+            <span className="font-mono">{partner.email ?? partner.phone}</span>
             <span>· {partner.pincodes.length} pincode{partner.pincodes.length === 1 ? "" : "s"}</span>
             <span>· {partner.active_orders} active deliver{partner.active_orders === 1 ? "y" : "ies"}</span>
           </span>
@@ -155,8 +155,8 @@ function PartnerDetail({ partner, onChanged }: { partner: ProvisionedPartnerDeta
           <Fields
             items={[
               { label: "Full name", value: show(partner.full_name) },
-              { label: "Mobile number (login ID)", value: code(partner.phone) },
-              { label: "Email", value: show(partner.email) },
+              { label: "Email (Delivery Portal login ID)", value: code(partner.email) },
+              { label: "Mobile number", value: code(partner.phone) },
               { label: "Added", value: `${formatDateTime(partner.created_at)}${partner.created_by ? ` by ${partner.created_by}` : ""}` },
             ]}
           />
@@ -225,7 +225,7 @@ function PartnerDetail({ partner, onChanged }: { partner: ProvisionedPartnerDeta
           <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
             <DialogHeader>
               <DialogTitle>Edit {name}</DialogTitle>
-              <DialogDescription>Changing the mobile number changes the partner&apos;s login ID.</DialogDescription>
+              <DialogDescription>Changing the email changes the partner&apos;s Delivery Portal login ID.</DialogDescription>
             </DialogHeader>
             <PartnerForm
               mode="edit"

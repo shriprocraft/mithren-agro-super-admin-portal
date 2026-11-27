@@ -43,6 +43,7 @@ import type {
   Review,
   Seller,
   SellerDetail,
+  ApprovePrices,
   PartnerCreateInput,
   PartnerProfileInput,
   PartnerWithCredentials,
@@ -98,6 +99,8 @@ export const sellersApi = {
   reject: (sellerId: string, reason: string) => api.post<SellerDetail>(`/sellers/${id(sellerId)}/reject`, { reason }),
   suspend: (sellerId: string, reason: string) => api.post<SellerDetail>(`/sellers/${id(sellerId)}/suspend`, { reason }),
   reinstate: (sellerId: string, note?: string) => api.post<SellerDetail>(`/sellers/${id(sellerId)}/reinstate`, { note: note || null }),
+  /** Replaces the pincodes the seller delivers fruits and vegetables to. */
+  setPincodes: (sellerId: string, pincodes: string[]) => api.put<SellerDetail>(`/sellers/${id(sellerId)}/pincodes`, { pincodes }),
   /** A link that opens one of the seller's documents: signed for a few minutes, so ask for a fresh one each time. */
   documentLink: (sellerId: string, documentId: string) => api.get<DocumentLink>(`/sellers/${id(sellerId)}/documents/${id(documentId)}/file`),
 };
@@ -105,7 +108,8 @@ export const sellersApi = {
 export const productsApi = {
   list: (query: Query = {}) => getAll<Product>("/products", query),
   get: (productId: string) => api.get<ProductDetail>(`/products/${id(productId)}`),
-  approve: (productId: string) => api.post<ProductDetail>(`/products/${id(productId)}/approve`),
+  /** With prices, they replace the seller's (which the API keeps for reference). */
+  approve: (productId: string, prices?: ApprovePrices) => api.post<ProductDetail>(`/products/${id(productId)}/approve`, prices),
   reject: (productId: string, reason: string) => api.post<ProductDetail>(`/products/${id(productId)}/reject`, { reason }),
   unlist: (productId: string, reason: string) => api.post<ProductDetail>(`/products/${id(productId)}/unlist`, { reason }),
   relist: (productId: string) => api.post<ProductDetail>(`/products/${id(productId)}/relist`),

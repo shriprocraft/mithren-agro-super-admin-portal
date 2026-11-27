@@ -168,6 +168,9 @@ export interface SellerDetail extends Seller {
   documents: SellerDocument[];
   /** Whether the API can open documents kept in Cloudinary (it needs the Seller App's Cloudinary settings). */
   documents_viewable: boolean;
+  /** Pincodes the seller delivers fruits and vegetables to (set here), and 6-digit pincodes found in their registration. */
+  serviceable_pincodes: string[];
+  suggested_pincodes: string[];
 }
 
 // ---------------------------------------------------------------- products
@@ -207,6 +210,9 @@ export interface ProductVariant {
   price_paise: number;
   mrp_paise: number | null;
   stock: number;
+  /** The seller's own price and MRP, when an administrator set different ones. */
+  seller_price_paise: number | null;
+  seller_mrp_paise: number | null;
   size: string | null;
   pack_size: string | null;
   unit: string | null;
@@ -246,7 +252,17 @@ export interface ProductDetail extends Product {
   documents: SellerDocument[];
   documents_viewable: boolean;
   updated_at: string | null;
+  /** A product without options: its MRP, and the seller's own price and MRP when an administrator changed them. */
+  mrp_paise: number | null;
+  seller_price_paise: number | null;
+  seller_mrp_paise: number | null;
+  admin_priced_at: string | null;
 }
+
+/** Final prices set on approval: the product's (no options) or one entry per option to change. */
+export type ApprovePrices =
+  | { price_paise: number; mrp_paise: number | null }
+  | { variants: { id: string; price_paise: number; mrp_paise: number | null }[] };
 
 export interface InventoryAlert {
   product_id: string;
@@ -606,11 +622,14 @@ export interface ProvisionedPartnerDetail extends ProvisionedPartner {
   assignments: { seller_order_number: string; customer_order_number: string | null; delivery_status: string; assigned_at: string | null; delivered_at: string | null; pincode: string }[];
 }
 
-/** Shown once after creating a partner or resetting their password. */
+/** Shown once after creating a partner or resetting their password. The same details are emailed to the partner. */
 export interface PartnerCredentials {
+  /** The partner's email: their Delivery Portal login ID. */
   login_id: string;
   password: string;
   portal_url: string | null;
+  email_delivery_status: "sent" | "failed";
+  email_delivery_error: "not_configured" | "send_failed" | null;
 }
 
 export interface PartnerWithCredentials {
@@ -632,6 +651,8 @@ export interface PartnerProfileInput {
 export interface PartnerCreateInput extends PartnerProfileInput {
   full_name: string;
   phone: string;
+  /** Required: the Delivery Portal login ID. */
+  email: string;
   pincodes: string[];
   /** Leave out to have a strong password generated. */
   password?: string;

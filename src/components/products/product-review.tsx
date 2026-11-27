@@ -15,6 +15,7 @@ import { productsApi } from "@/lib/api/admin";
 import { useApi } from "@/lib/api/hooks";
 import type { ProductDetail, ProductVariant } from "@/lib/api/types";
 import { formatDate, formatDateTime, formatINR } from "@/lib/format";
+import { PriceEditor, approveBody, priceRows, rowProblem } from "./price-editor";
 
 // Listing details each section below shows; any other one appears under "Other listing details".
 const SHOWN_DETAILS = new Set([
@@ -51,9 +52,6 @@ export function ProductReviewView({ productId }: { productId: string }) {
   );
 }
 
-const discount = (v: { price_paise: number; mrp_paise: number | null }) =>
-  v.mrp_paise && v.mrp_paise > v.price_paise ? `${Math.round(((v.mrp_paise - v.price_paise) / v.mrp_paise) * 100)}% below MRP` : null;
-
 const packOf = (v: ProductVariant) => (v.size ? `Size ${v.size}` : v.pack_size && v.unit ? `${v.pack_size} ${v.unit}` : null);
 
 function ProductReview({ product, onChanged }: { product: ProductDetail; onChanged: () => void }) {
@@ -64,15 +62,29 @@ function ProductReview({ product, onChanged }: { product: ProductDetail; onChang
   const claim = product.organic_claim;
   const claimsOrganic = claim === "certified" || claim === "in_conversion";
 
-  const approve = () =>
+  const pending = product.approval_status === "pending";
+  const [rows, setRows] = React.useState(() => priceRows(product));
+  const pricesValid = rows.every((r) => !rowProblem(r));
+  const approve = () => {
+    if (!pricesValid) {
+      document.getElementById("pricing")?.scrollIntoView?.({ behavior: "smooth" });
+      return;
+    }
+    const prices = approveBody(product, rows);
     confirm({
       title: `Approve “${product.title}”?`,
-      description: claimsOrganic
-        ? "The product becomes Approved and Listed, and its organic claim is shown to customers. Check the certificate on this page first."
-        : "The product becomes Approved and Listed. It shows on the storefront while the seller also lists it.",
-      confirmLabel: "Approve and list",
-      onConfirm: () => attempt(() => productsApi.approve(product.id), `“${product.title}” is approved and listed.`, onChanged),
+      description: (
+        <>
+          {claimsOrganic
+            ? "The product becomes Approved and Listed, and its organic claim is shown to customers. Check the certificate on this page first."
+            : "The product becomes Approved and Listed. It shows on the storefront while the seller also lists it."}{" "}
+          {prices ? "Your final prices replace the seller's; the seller's prices are kept for reference." : "The seller's prices are kept as they are."}
+        </>
+      ),
+      confirmLabel: prices ? "Approve with final prices" : "Approve and list",
+      onConfirm: () => attempt(() => productsApi.approve(product.id, prices), `“${product.title}” is approved and listed.`, onChanged),
     });
+  };
   const reject = () =>
     confirm({
       title: `Reject “${product.title}”?`,
@@ -132,7 +144,6 @@ function ProductReview({ product, onChanged }: { product: ProductDetail; onChang
   );
 
   const images = product.images.length ? product.images : product.image ? [product.image] : [];
-  const prices = product.variants.length ? product.variants : [{ id: "single", label: "Single item", sku: "", price_paise: product.price_paise, mrp_paise: null, stock: product.stock, size: null, pack_size: null, unit: null }];
   const months = Array.isArray(meta.season_months) ? (meta.season_months as number[]).map((m) => MONTHS[m - 1] ?? String(m)) : null;
 
   return (
@@ -188,35 +199,14 @@ function ProductReview({ product, onChanged }: { product: ProductDetail; onChang
           <Fields
             items={[
               { label: "Price shown (lowest option)", value: formatINR(product.price_paise) },
+              { label: "Final prices set by", value: product.admin_priced_at ? `An administrator, ${formatDateTime(product.admin_priced_at)}` : "The seller (not changed)" },
               { label: "HSN code", value: show(details.hsn ?? details.hsn_code ?? null) },
               { label: "GST rate", value: show(details.gst_rate ?? details.tax_rate ?? null) },
               { label: "Platform commission", value: <Link href="/admin/commissions" className="text-primary hover:underline">Set per category on the Commissions page</Link> },
             ]}
           />
           <p className="text-xs text-muted-foreground">The Seller App doesn&apos;t ask for HSN or GST rate yet, so they show as Not provided unless the seller entered them as category details.</p>
-          <div className="relative overflow-x-auto rounded-xl border border-border">
-            <table className="w-full min-w-[520px] text-sm">
-              <caption className="sr-only">Prices by option</caption>
-              <thead className="bg-secondary/70 text-left text-[13px] font-semibold text-muted-foreground">
-                <tr>
-                  <th scope="col" className="px-3 py-2">Option</th>
-                  <th scope="col" className="px-3 py-2 text-right">Price</th>
-                  <th scope="col" className="px-3 py-2 text-right">MRP</th>
-                  <th scope="col" className="px-3 py-2">Discount</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {prices.map((v) => (
-                  <tr key={v.id}>
-                    <td className="px-3 py-2">{v.label}</td>
-                    <td className="px-3 py-2 text-right tabular-nums">{formatINR(v.price_paise)}</td>
-                    <td className="px-3 py-2 text-right tabular-nums">{v.mrp_paise === null ? <NotProvided /> : formatINR(v.mrp_paise)}</td>
-                    <td className="px-3 py-2">{discount(v) ?? <span className="text-muted-foreground">—</span>}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <PriceEditor rows={rows} onChange={setRows} editable={pending} />
         </ReviewSection>
 
         <ReviewSection id="inventory" title="Inventory & pack specs">

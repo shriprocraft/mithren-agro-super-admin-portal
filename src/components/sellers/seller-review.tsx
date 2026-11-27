@@ -7,6 +7,7 @@ import { ApiView } from "@/components/admin/api-state";
 import { InlineAlert, PageHeader, StatusBadge, Timeline } from "@/components/admin/primitives";
 import { useAdmin } from "@/components/admin/use-admin";
 import { BackLink, DocumentsGrid, Fields, OtherAnswers, ReviewSection, SectionNav, code, show } from "@/components/review/review-parts";
+import { PincodeBadges, PincodeInput } from "@/components/delivery-partners/partner-parts";
 import { Button } from "@/components/ui/button";
 import { sellersApi } from "@/lib/api/admin";
 import { useApi } from "@/lib/api/hooks";
@@ -24,6 +25,7 @@ const SHOWN_ANSWERS = new Set([
 
 const SECTIONS = [
   { id: "identity", label: "Business & owner" },
+  { id: "coverage", label: "F&V pincodes" },
   { id: "contact", label: "Contact & address" },
   { id: "tax", label: "Tax & legal" },
   { id: "bank", label: "Bank & payout" },
@@ -170,6 +172,14 @@ function SellerReview({ seller, onChanged }: { seller: SellerDetail; onChanged: 
           </div>
         </ReviewSection>
 
+        <ReviewSection
+          id="coverage"
+          title="Fruit & vegetable delivery pincodes"
+          description="Customers see and order this seller's fruits and vegetables only in these pincodes. Other categories ship by courier to any pincode."
+        >
+          <SellerPincodes seller={seller} onChanged={onChanged} />
+        </ReviewSection>
+
         <ReviewSection id="contact" title="Contact & address">
           <Fields
             items={[
@@ -271,5 +281,44 @@ function SellerReview({ seller, onChanged }: { seller: SellerDetail; onChanged: 
       </div>
       {confirmDialog}
     </>
+  );
+}
+
+
+function SellerPincodes({ seller, onChanged }: { seller: SellerDetail; onChanged: () => void }) {
+  const { attempt } = useAdmin();
+  const [codes, setCodes] = React.useState(seller.serviceable_pincodes);
+  const [saving, setSaving] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  const changed = [...codes].sort().join() !== [...seller.serviceable_pincodes].sort().join();
+  const unused = seller.suggested_pincodes.filter((c) => !codes.includes(c));
+  const save = async () => {
+    setSaving(true);
+    setError(null);
+    const outcome = await attempt(() => sellersApi.setPincodes(seller.id, codes), "Delivery pincodes saved.", onChanged);
+    if (!outcome.ok) setError(outcome.error);
+    setSaving(false);
+  };
+  return (
+    <div className="grid gap-3">
+      {!seller.serviceable_pincodes.length && (
+        <InlineAlert tone="warning" title="No pincodes yet">
+          This seller&apos;s fruits and vegetables aren&apos;t shown to any customer until you add the pincodes they deliver to.
+        </InlineAlert>
+      )}
+      <PincodeInput id="seller-pincodes" value={codes} onChange={(next) => { setCodes(next); setError(null); }} invalid={Boolean(error)} />
+      {error && <p className="text-sm text-destructive">{error}</p>}
+      {unused.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="text-muted-foreground">From their registration:</span>
+          <PincodeBadges codes={unused} max={12} />
+          <Button size="sm" variant="outline" onClick={() => setCodes([...codes, ...unused])}>Add these</Button>
+        </div>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <Button onClick={() => void save()} disabled={!changed} loading={saving}>Save pincodes</Button>
+        {changed && <Button variant="outline" onClick={() => setCodes(seller.serviceable_pincodes)} disabled={saving}>Undo changes</Button>}
+      </div>
+    </div>
   );
 }

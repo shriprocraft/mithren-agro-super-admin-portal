@@ -42,7 +42,7 @@ export function PartnerCreateView() {
   return (
     <>
       <BackLink href="/admin/delivery-partners">Back to delivery partners</BackLink>
-      <PageHeader title="Add delivery partner" description="For partners onboarded offline. The partner signs in to the Delivery Portal with their mobile number and the temporary password shown after saving." />
+      <PageHeader title="Add delivery partner" description="For partners onboarded offline. The partner signs in to the Delivery Portal with their email and a temporary password, which are emailed to them and shown once after saving." />
       <Card bodyClassName="p-5 sm:p-6">
         <PartnerForm
           key={formKey}

@@ -45,7 +45,7 @@ export function bodyOf(v: PartnerFormValues, mode: "create" | "edit"): PartnerCr
     full_name: v.full_name.trim(),
     phone: v.phone.trim(),
     pincodes: v.pincodes,
-    email: optional(v.email),
+    email: v.email.trim().toLowerCase(),
     vehicle_type: v.vehicle_type || null,
     vehicle_number: optional(v.vehicle_number),
     driving_license_number: optional(v.driving_license_number),
@@ -61,7 +61,8 @@ export function validate(v: PartnerFormValues, mode: "create" | "edit"): Errors 
   const e: Errors = {};
   if (v.full_name.trim().length < 2) e.full_name = "Enter the partner's full name.";
   if (!MOBILE.test(v.phone.trim())) e.phone = "Enter a 10-digit Indian mobile number.";
-  if (v.email.trim() && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.email.trim())) e.email = "Enter a valid email address.";
+  if (!v.email.trim()) e.email = "Enter the partner's email: it is their Delivery Portal login ID.";
+  else if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.email.trim())) e.email = "Enter a valid email address.";
   if (!v.pincodes.length) e.pincodes = "Add at least one serviceable pincode.";
   else if (v.pincodes.some((c) => !PINCODE.test(c))) e.pincodes = "Every pincode must have 6 digits.";
   if (mode === "create" && !v.autoPassword && !(v.password.length >= 10 && /[A-Za-z]/.test(v.password) && /\d/.test(v.password))) e.password = PASSWORD_RULE;
@@ -115,11 +116,11 @@ export function PartnerForm({ mode, initial, saving, errors, onSubmit, onCancel,
         <Field label="Full name" required error={shown.full_name}>
           <Input value={v.full_name} onChange={(e) => set("full_name", e.target.value)} maxLength={80} autoComplete="off" />
         </Field>
-        <Field label="Mobile number (login ID)" required error={shown.phone} hint="The partner signs in with this number.">
-          <Input value={v.phone} onChange={(e) => set("phone", e.target.value)} inputMode="tel" maxLength={20} placeholder="98765 43210" autoComplete="off" />
+        <Field label="Email (Delivery Portal login ID)" required error={shown.email} hint="The partner signs in with this email, and the login details are emailed here.">
+          <Input type="email" value={v.email} onChange={(e) => set("email", e.target.value)} maxLength={254} autoComplete="off" placeholder="rider@example.com" />
         </Field>
-        <Field label="Email" error={shown.email} hint="Optional.">
-          <Input type="email" value={v.email} onChange={(e) => set("email", e.target.value)} maxLength={254} autoComplete="off" />
+        <Field label="Mobile number" required error={shown.phone} hint="For contacting the partner; it must be unique.">
+          <Input value={v.phone} onChange={(e) => set("phone", e.target.value)} inputMode="tel" maxLength={20} placeholder="98765 43210" autoComplete="off" />
         </Field>
       </fieldset>
 
@@ -167,7 +168,7 @@ export function PartnerForm({ mode, initial, saving, errors, onSubmit, onCancel,
               <Input type="text" value={v.password} onChange={(e) => set("password", e.target.value)} maxLength={128} autoComplete="new-password" spellCheck={false} className="font-mono" />
             </Field>
           )}
-          <p className="text-xs text-muted-foreground">The password is shown once after saving, to share with the partner. Only a secure hash is stored.</p>
+          <p className="text-xs text-muted-foreground">The login details are emailed to the partner and shown once after saving, in case the email doesn&apos;t arrive. Only a secure hash of the password is stored.</p>
         </fieldset>
       )}
 

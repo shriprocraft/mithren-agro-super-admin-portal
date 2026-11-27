@@ -46,10 +46,11 @@ describe("credential card", () => {
   it("shows the login ID and password once, and copies a ready-to-send message", async () => {
     const user = userEvent.setup();
     const writeText = vi.spyOn(navigator.clipboard, "writeText");
-    const creds = { login_id: "+919876543210", password: "Kx7p-Rm4t-Wq9z", portal_url: "https://delivery.example.com" };
+    const creds = { login_id: "arun@example.com", password: "Kx7p-Rm4t-Wq9z", portal_url: "https://delivery.example.com", email_delivery_status: "sent" as const, email_delivery_error: null };
     render(<CredentialCard name="Arun Kumar" credentials={creds} title="Delivery Portal login details" />);
     expect(screen.getByTestId("temporary-password")).toHaveTextContent("Kx7p-Rm4t-Wq9z");
     expect(screen.getByText("This password won't be shown again")).toBeInTheDocument();
+    expect(screen.getByText("Login details emailed")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Copy credentials" }));
     expect(writeText).toHaveBeenCalledWith(credentialsMessage("Arun Kumar", creds));
     expect(credentialsMessage("Arun Kumar", creds)).toContain("Temporary password: Kx7p-Rm4t-Wq9z");
@@ -65,7 +66,7 @@ const created = (over: Partial<ProvisionedPartnerDetail> = {}): PartnerWithCrede
     bank_account_last4: null, ifsc_code: null, identity_type: null, identity_last4: null, offline_id_note: null, created_by: "Ops Admin",
     account_status_changed_at: null, password_changed_at: null, locked_until: null, assignments: [], ...over,
   },
-  credentials: { login_id: "+919876543210", password: "Kx7p-Rm4t-Wq9z", portal_url: null },
+  credentials: { login_id: "arun@example.com", password: "Kx7p-Rm4t-Wq9z", portal_url: null, email_delivery_status: "failed", email_delivery_error: "not_configured" },
 });
 
 describe("add delivery partner", () => {
@@ -80,20 +81,23 @@ describe("add delivery partner", () => {
     await user.click(screen.getByRole("button", { name: "Create partner and issue password" }));
     expect(screen.getByText("Enter the partner's full name.")).toBeInTheDocument();
     expect(screen.getByText("Add at least one serviceable pincode.")).toBeInTheDocument();
+    expect(screen.getByText("Enter the partner's email: it is their Delivery Portal login ID.")).toBeInTheDocument();
     expect(api.create).not.toHaveBeenCalled();
 
     await user.type(screen.getByLabelText(/Full name/), "Arun Kumar");
+    await user.type(screen.getByLabelText(/Delivery Portal login ID/), "Arun@Example.com");
     await user.type(screen.getByLabelText(/Mobile number/), "98765 43210");
     await user.type(screen.getByLabelText(/Serviceable pincodes/), "641010 641001{Enter}");
     await user.click(screen.getByRole("button", { name: "Create partner and issue password" }));
 
     expect(api.create).toHaveBeenCalledWith({
-      full_name: "Arun Kumar", phone: "98765 43210", pincodes: ["641010", "641001"], email: null, vehicle_type: null, vehicle_number: null,
+      full_name: "Arun Kumar", phone: "98765 43210", pincodes: ["641010", "641001"], email: "arun@example.com", vehicle_type: null, vehicle_number: null,
       driving_license_number: null, offline_id_note: null,
     });
     expect(await screen.findByRole("heading", { name: "Arun Kumar can now sign in" })).toBeInTheDocument();
     const card = screen.getByRole("region", { name: "Delivery Portal login details" });
-    expect(within(card).getByText("+919876543210")).toBeInTheDocument();
+    expect(within(card).getByText("arun@example.com")).toBeInTheDocument();
+    expect(within(card).getByText("The login details email wasn't sent")).toBeInTheDocument();
     expect(within(card).getByTestId("temporary-password")).toHaveTextContent("Kx7p-Rm4t-Wq9z");
     expect(screen.getByRole("link", { name: "Open Arun Kumar's page" })).toHaveAttribute("href", "/admin/delivery-partners/p1");
   });
@@ -103,6 +107,7 @@ describe("add delivery partner", () => {
     api.create.mockRejectedValue(new ApiError(409, "phone_taken", "Another delivery partner already uses this mobile number."));
     render(<ToastProvider><PartnerCreateView /></ToastProvider>);
     await user.type(screen.getByLabelText(/Full name/), "Arun Kumar");
+    await user.type(screen.getByLabelText(/Delivery Portal login ID/), "arun@example.com");
     await user.type(screen.getByLabelText(/Mobile number/), "9876543210");
     await user.type(screen.getByLabelText(/Serviceable pincodes/), "641010{Enter}");
     await user.click(screen.getByLabelText("Set the password myself"));

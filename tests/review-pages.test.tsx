@@ -15,10 +15,11 @@ const api = vi.hoisted(() => ({
   sellerGet: vi.fn(),
   productGet: vi.fn(),
   documentLink: vi.fn(),
+  productApprove: vi.fn(),
 }));
 vi.mock("@/lib/api/admin", () => ({
-  sellersApi: { get: api.sellerGet, documentLink: api.documentLink, approve: vi.fn(), reject: vi.fn(), suspend: vi.fn(), reinstate: vi.fn() },
-  productsApi: { get: api.productGet, approve: vi.fn(), reject: vi.fn(), unlist: vi.fn(), relist: vi.fn() },
+  sellersApi: { get: api.sellerGet, documentLink: api.documentLink, approve: vi.fn(), reject: vi.fn(), suspend: vi.fn(), reinstate: vi.fn(), setPincodes: vi.fn() },
+  productsApi: { get: api.productGet, approve: api.productApprove, reject: vi.fn(), unlist: vi.fn(), relist: vi.fn() },
 }));
 
 const doc = (over: Partial<SellerDocument> = {}): SellerDocument => ({
@@ -38,6 +39,8 @@ const seller: SellerDetail = {
   categories: [{ slug: "vegetables", name: "Vegetables", chosen_at: null }],
   documents: [doc(), doc({ id: "d2", doc_type: "gst", label: "GST certificate", file_name: "gst.pdf", content_type: "application/pdf", storage: "local" })],
   documents_viewable: false,
+  serviceable_pincodes: [],
+  suggested_pincodes: ["643001"],
 };
 
 function renderIn(node: React.ReactNode) {
@@ -64,6 +67,9 @@ describe("seller review page", () => {
     expect(within(other).queryByText("Business type")).toBeNull(); // already shown above
     expect(screen.getByRole("link", { name: "Back to sellers" })).toHaveAttribute("href", "/admin/sellers");
     expect(screen.getAllByRole("button", { name: "Approve" }).length).toBe(2); // header and Decision section
+    // Fruit and vegetable pincodes: none yet, with the registration's pincode offered as a start.
+    expect(screen.getByText("No pincodes yet")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add these" })).toBeInTheDocument();
   });
 
   it("previews documents it can open and explains the ones it can't", async () => {
@@ -82,13 +88,13 @@ const product: ProductDetail = {
   seller: { id: "s1", shop_name: "Hill Farm", status: "approved" }, price_paise: 4000, stock: 30, variant_count: 1, image: null, is_active: true,
   approval_status: "pending", listing_status: "listed", seller_listed: true, submitted_at: "2026-11-20T10:00:00Z", reviewed_at: null,
   description: "Fresh", images: ["https://res.cloudinary.com/demo/a.jpg", "https://res.cloudinary.com/demo/b.jpg"],
-  variants: [{ id: "v1", label: "500 g", sku: "CAR-500", price_paise: 4000, mrp_paise: 5000, stock: 30, size: null, pack_size: "500", unit: "g" }],
+  variants: [{ id: "v1", label: "500 g", sku: "CAR-500", price_paise: 4000, mrp_paise: 5000, stock: 30, size: null, pack_size: "500", unit: "g", seller_price_paise: null, seller_mrp_paise: null }],
   rejection_reason: null, moderation_note: null, reviewed_by: null, seller_portal: {},
   listing_details: { organic_claim: "certified", certificate_id: "PGS-999", origin: "Ooty", packed_by: "Ravi" },
   organic_claim: "certified", certificate_id: "PGS-999",
   seller_detail: { id: "s1", shop_name: "Hill Farm", owner_name: "Ravi Kumar", email: "ravi@example.com", phone: "+919876543210", city: "Ooty", state: "Tamil Nadu",
     status: "approved", registration_number: null, claims_organic: true, organic_cert_body: "PGS-India", organic_cert_number: "PGS-123", organic_cert_issued: null, organic_cert_expires: null },
-  documents: [], documents_viewable: false, updated_at: null,
+  documents: [], documents_viewable: false, updated_at: null, mrp_paise: null, seller_price_paise: null, seller_mrp_paise: null, admin_priced_at: null,
 };
 
 describe("product review page", () => {
@@ -109,5 +115,46 @@ describe("product review page", () => {
     expect(screen.getByText("20% below MRP")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Back to product approvals" })).toHaveAttribute("href", "/admin/products/approvals");
     search.delete("from");
+  });
+});
+
+describe("final prices on approval", () => {
+  beforeEach(() => {
+    api.productGet.mockResolvedValue(product);
+    api.productApprove.mockReset();
+    api.productApprove.mockResolvedValue({ ...product, approval_status: "approved" });
+  });
+
+  it("checks the prices and sends only the options that changed", async () => {
+    const user = (await import("@testing-library/user-event")).default.setup();
+    renderIn(<ProductReviewView productId="p1" />);
+    const price = await screen.findByLabelText("Final selling price for 500 g, in rupees");
+    const mrp = screen.getByLabelText("Final MRP for 500 g, in rupees");
+    expect(price).toHaveValue("40");
+    expect(mrp).toHaveValue("50");
+
+    await user.clear(mrp);
+    await user.type(mrp, "35");
+    expect(screen.getByText("The MRP can't be below the selling price.")).toBeInTheDocument();
+    await user.click(screen.getAllByRole("button", { name: "Approve" })[0]!);
+    expect(screen.queryByRole("dialog")).toBeNull(); // refused until the prices are valid
+
+    await user.clear(price);
+    await user.type(price, "32.50");
+    await user.clear(mrp);
+    await user.type(mrp, "45");
+    expect(screen.getByText("28% below MRP")).toBeInTheDocument();
+    await user.click(screen.getAllByRole("button", { name: "Approve" })[0]!);
+    await user.click(await screen.findByRole("button", { name: "Approve with final prices" }));
+    expect(api.productApprove).toHaveBeenCalledWith("p1", { variants: [{ id: "v1", price_paise: 3250, mrp_paise: 4500 }] });
+  });
+
+  it("approves with the seller's prices when nothing changed", async () => {
+    const user = (await import("@testing-library/user-event")).default.setup();
+    renderIn(<ProductReviewView productId="p1" />);
+    await screen.findByLabelText("Final selling price for 500 g, in rupees");
+    await user.click(screen.getAllByRole("button", { name: "Approve" })[0]!);
+    await user.click(await screen.findByRole("button", { name: "Approve and list" }));
+    expect(api.productApprove).toHaveBeenCalledWith("p1", undefined);
   });
 });

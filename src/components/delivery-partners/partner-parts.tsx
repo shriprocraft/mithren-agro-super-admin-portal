@@ -110,7 +110,7 @@ export function credentialsMessage(name: string, c: PartnerCredentials): string 
   return [
     `Hello ${name}, your Mithren Agro Delivery Portal account is ready.`,
     c.portal_url ? `Sign in at: ${c.portal_url}` : null,
-    `Login ID (mobile): ${c.login_id}`,
+    `Login ID (email): ${c.login_id}`,
     `Temporary password: ${c.password}`,
     "Please change this password after you sign in, and don't share it with anyone.",
   ].filter(Boolean).join("\n");
@@ -147,7 +147,11 @@ export function CredentialCard({ name, credentials, title, onDone, doneLabel = "
         </span>
         <div className="min-w-0">
           <h2 id="credential-card-title" className="text-lg font-semibold text-foreground">{title}</h2>
-          <p className="mt-0.5 text-sm text-muted-foreground">Share these with {name} offline (WhatsApp, SMS or a call).</p>
+          <p className="mt-0.5 text-sm text-muted-foreground">
+            {credentials.email_delivery_status === "sent"
+              ? `Emailed to ${credentials.login_id}. You can also share them offline (WhatsApp, SMS or a call).`
+              : `Share these with ${name} offline (WhatsApp, SMS or a call).`}
+          </p>
         </div>
       </div>
       <dl className="mt-4 grid gap-3 sm:grid-cols-3">
@@ -156,14 +160,25 @@ export function CredentialCard({ name, credentials, title, onDone, doneLabel = "
           <dd className="mt-1 text-sm break-all">{portal ?? <span className="text-muted-foreground italic">Address not set (DELIVERY_PORTAL_URL)</span>}</dd>
         </div>
         <div className="min-w-0 rounded-xl bg-card p-3">
-          <dt className="text-xs font-medium text-muted-foreground">Login ID (mobile)</dt>
-          <dd className="mt-1 font-mono text-base select-all">{credentials.login_id}</dd>
+          <dt className="text-xs font-medium text-muted-foreground">Login ID (email)</dt>
+          <dd className="mt-1 font-mono text-base break-all select-all">{credentials.login_id}</dd>
         </div>
         <div className="min-w-0 rounded-xl bg-card p-3">
           <dt className="text-xs font-medium text-muted-foreground">Temporary password</dt>
           <dd className="mt-1 font-mono text-lg font-semibold tracking-wide break-all select-all" data-testid="temporary-password">{credentials.password}</dd>
         </div>
       </dl>
+      {credentials.email_delivery_status === "sent" ? (
+        <InlineAlert tone="success" title="Login details emailed" className="mt-4">
+          They were sent to {credentials.login_id}. If the email doesn&apos;t arrive, copy them below.
+        </InlineAlert>
+      ) : (
+        <InlineAlert tone="danger" title="The login details email wasn't sent" className="mt-4">
+          {credentials.email_delivery_error === "not_configured"
+            ? "Email isn't set up on the server (EMAIL_PROVIDER), so share these details yourself."
+            : "The email couldn't be delivered. The account is saved: share these details yourself."}
+        </InlineAlert>
+      )}
       <InlineAlert tone="warning" title="This password won't be shown again" className="mt-4">
         Only a secure hash is stored. If it&apos;s lost, reset the password to issue a new one. The partner is asked to change it after signing in.
       </InlineAlert>
