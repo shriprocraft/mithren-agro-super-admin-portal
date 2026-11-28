@@ -7,7 +7,8 @@ import { ApiView } from "@/components/admin/api-state";
 import { InlineAlert, PageHeader, StatusBadge, Timeline } from "@/components/admin/primitives";
 import { useAdmin } from "@/components/admin/use-admin";
 import { BackLink, DocumentsGrid, Fields, OtherAnswers, ReviewSection, SectionNav, code, show } from "@/components/review/review-parts";
-import { PincodeBadges, PincodeInput } from "@/components/delivery-partners/partner-parts";
+import { PINCODE } from "@/components/delivery-partners/partner-parts";
+import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { sellersApi } from "@/lib/api/admin";
 import { useApi } from "@/lib/api/hooks";
@@ -25,7 +26,7 @@ const SHOWN_ANSWERS = new Set([
 
 const SECTIONS = [
   { id: "identity", label: "Business & owner" },
-  { id: "coverage", label: "F&V pincodes" },
+  { id: "coverage", label: "F&V pincode" },
   { id: "contact", label: "Contact & address" },
   { id: "tax", label: "Tax & legal" },
   { id: "bank", label: "Bank & payout" },
@@ -174,8 +175,8 @@ function SellerReview({ seller, onChanged }: { seller: SellerDetail; onChanged: 
 
         <ReviewSection
           id="coverage"
-          title="Fruit & vegetable delivery pincodes"
-          description="Customers see and order this seller's fruits and vegetables only in these pincodes. Other categories ship by courier to any pincode."
+          title="Fruit & vegetable delivery pincode"
+          description="Each seller delivers fruits and vegetables in one approved pincode only (as in the Seller App). Customers see and order this seller's fruits and vegetables only there; other categories ship by courier to any pincode."
         >
           <SellerPincodes seller={seller} onChanged={onChanged} />
         </ReviewSection>
@@ -287,37 +288,67 @@ function SellerReview({ seller, onChanged }: { seller: SellerDetail; onChanged: 
 
 function SellerPincodes({ seller, onChanged }: { seller: SellerDetail; onChanged: () => void }) {
   const { attempt } = useAdmin();
-  const [codes, setCodes] = React.useState(seller.serviceable_pincodes);
+  const current = seller.serviceable_pincodes.length === 1 ? seller.serviceable_pincodes[0]! : "";
+  const [code, setCode] = React.useState(current);
   const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
-  const changed = [...codes].sort().join() !== [...seller.serviceable_pincodes].sort().join();
-  const unused = seller.suggested_pincodes.filter((c) => !codes.includes(c));
+  const trimmed = code.trim();
+  const valid = trimmed === "" || PINCODE.test(trimmed);
+  const several = seller.serviceable_pincodes.length > 1;
+  const changed = several || trimmed !== current;
+  const suggestions = seller.suggested_pincodes.filter((c) => c !== trimmed);
   const save = async () => {
+    if (!valid) return setError("Enter a 6-digit pincode.");
     setSaving(true);
     setError(null);
-    const outcome = await attempt(() => sellersApi.setPincodes(seller.id, codes), "Delivery pincodes saved.", onChanged);
+    const outcome = await attempt(
+      () => sellersApi.setPincodes(seller.id, trimmed ? [trimmed] : []),
+      trimmed ? `Delivery pincode set to ${trimmed}.` : "Delivery pincode removed.",
+      onChanged,
+    );
     if (!outcome.ok) setError(outcome.error);
     setSaving(false);
   };
   return (
     <div className="grid gap-3">
-      {!seller.serviceable_pincodes.length && (
-        <InlineAlert tone="warning" title="No pincodes yet">
-          This seller&apos;s fruits and vegetables aren&apos;t shown to any customer until you add the pincodes they deliver to.
+      {several ? (
+        <InlineAlert tone="warning" title="More than one pincode on record">
+          This seller has {seller.serviceable_pincodes.join(", ")} from before the one-pincode rule. Saving keeps only the pincode below.
         </InlineAlert>
-      )}
-      <PincodeInput id="seller-pincodes" value={codes} onChange={(next) => { setCodes(next); setError(null); }} invalid={Boolean(error)} />
-      {error && <p className="text-sm text-destructive">{error}</p>}
-      {unused.length > 0 && (
+      ) : !current ? (
+        <InlineAlert tone="warning" title="No pincode yet">
+          This seller&apos;s fruits and vegetables aren&apos;t shown to any customer until you set their delivery pincode.
+        </InlineAlert>
+      ) : null}
+      <div className="grid max-w-xs gap-1.5">
+        <label htmlFor="seller-pincode" className="text-sm font-medium text-foreground">Delivery pincode (one per seller)</label>
+        <Input
+          id="seller-pincode"
+          value={code}
+          onChange={(e) => { setCode(e.target.value.replace(/\s/g, "")); setError(null); }}
+          inputMode="numeric"
+          maxLength={6}
+          placeholder="e.g. 641010"
+          className="font-mono"
+          aria-invalid={Boolean(error) || !valid || undefined}
+          aria-describedby={error ? "seller-pincode-error" : undefined}
+        />
+        {(error || !valid) && <p id="seller-pincode-error" className="text-sm text-destructive">{error ?? "Enter a 6-digit pincode."}</p>}
+      </div>
+      {suggestions.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span className="text-muted-foreground">From their registration:</span>
-          <PincodeBadges codes={unused} max={12} />
-          <Button size="sm" variant="outline" onClick={() => setCodes([...codes, ...unused])}>Add these</Button>
+          {suggestions.map((s) => (
+            <Button key={s} size="sm" variant="outline" className="font-mono" onClick={() => { setCode(s); setError(null); }}>
+              Use {s}
+            </Button>
+          ))}
         </div>
       )}
       <div className="flex flex-wrap gap-2">
-        <Button onClick={() => void save()} disabled={!changed} loading={saving}>Save pincodes</Button>
-        {changed && <Button variant="outline" onClick={() => setCodes(seller.serviceable_pincodes)} disabled={saving}>Undo changes</Button>}
+        <Button onClick={() => void save()} disabled={!changed || !valid} loading={saving}>Save pincode</Button>
+        {current && !several && <Button variant="outline" onClick={() => setCode("")} disabled={saving}>Clear</Button>}
+        {trimmed !== current && !several && <Button variant="ghost" onClick={() => setCode(current)} disabled={saving}>Undo</Button>}
       </div>
     </div>
   );

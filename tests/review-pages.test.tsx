@@ -16,9 +16,10 @@ const api = vi.hoisted(() => ({
   productGet: vi.fn(),
   documentLink: vi.fn(),
   productApprove: vi.fn(),
+  setPincodes: vi.fn(),
 }));
 vi.mock("@/lib/api/admin", () => ({
-  sellersApi: { get: api.sellerGet, documentLink: api.documentLink, approve: vi.fn(), reject: vi.fn(), suspend: vi.fn(), reinstate: vi.fn(), setPincodes: vi.fn() },
+  sellersApi: { get: api.sellerGet, documentLink: api.documentLink, approve: vi.fn(), reject: vi.fn(), suspend: vi.fn(), reinstate: vi.fn(), setPincodes: api.setPincodes },
   productsApi: { get: api.productGet, approve: api.productApprove, reject: vi.fn(), unlist: vi.fn(), relist: vi.fn() },
 }));
 
@@ -67,9 +68,9 @@ describe("seller review page", () => {
     expect(within(other).queryByText("Business type")).toBeNull(); // already shown above
     expect(screen.getByRole("link", { name: "Back to sellers" })).toHaveAttribute("href", "/admin/sellers");
     expect(screen.getAllByRole("button", { name: "Approve" }).length).toBe(2); // header and Decision section
-    // Fruit and vegetable pincodes: none yet, with the registration's pincode offered as a start.
-    expect(screen.getByText("No pincodes yet")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Add these" })).toBeInTheDocument();
+    // Fruit and vegetable pincode: none yet, with the registration's pincode offered in one click.
+    expect(screen.getByText("No pincode yet")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Use 643001" })).toBeInTheDocument();
   });
 
   it("previews documents it can open and explains the ones it can't", async () => {
@@ -156,5 +157,36 @@ describe("final prices on approval", () => {
     await user.click(screen.getAllByRole("button", { name: "Approve" })[0]!);
     await user.click(await screen.findByRole("button", { name: "Approve and list" }));
     expect(api.productApprove).toHaveBeenCalledWith("p1", undefined);
+  });
+});
+
+describe("seller delivery pincode", () => {
+  beforeEach(() => {
+    api.sellerGet.mockResolvedValue(seller);
+    api.setPincodes.mockReset();
+    api.setPincodes.mockResolvedValue({ ...seller, serviceable_pincodes: ["643001"] });
+  });
+
+  it("takes one pincode, filled from the registration in one click", async () => {
+    const user = (await import("@testing-library/user-event")).default.setup();
+    renderIn(<SellerReviewView sellerId="s1" />);
+    const input = await screen.findByLabelText("Delivery pincode (one per seller)");
+    await user.type(input, "6430");
+    expect(screen.getByText("Enter a 6-digit pincode.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save pincode" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Use 643001" }));
+    expect(input).toHaveValue("643001");
+    await user.click(screen.getByRole("button", { name: "Save pincode" }));
+    expect(api.setPincodes).toHaveBeenCalledWith("s1", ["643001"]);
+  });
+
+  it("warns about several pincodes from before the rule and saves just one", async () => {
+    api.sellerGet.mockResolvedValue({ ...seller, serviceable_pincodes: ["641001", "641010"] });
+    const user = (await import("@testing-library/user-event")).default.setup();
+    renderIn(<SellerReviewView sellerId="s1" />);
+    expect(await screen.findByText("More than one pincode on record")).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Delivery pincode (one per seller)"), "641010");
+    await user.click(screen.getByRole("button", { name: "Save pincode" }));
+    expect(api.setPincodes).toHaveBeenCalledWith("s1", ["641010"]);
   });
 });
