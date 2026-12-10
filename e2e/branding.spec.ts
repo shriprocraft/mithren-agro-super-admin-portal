@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { login, overflow } from "./helpers";
 
-const credit = (page: Page) => page.getByRole("link", { name: /^Powered by Shri Pro Craft/ });
+const credit = (page: Page) => page.getByRole("link", { name: "Shri Pro Craft (opens in a new tab)" });
 
 /** The credit link's centre, the viewport centre, and the element actually painted at the link's centre. */
 async function creditGeometry(page: Page) {
@@ -24,10 +24,12 @@ test.describe("branding", () => {
     await expect(link).toHaveAttribute("target", "_blank");
     await expect(link).toHaveAttribute("rel", "noopener noreferrer");
     const visible = await link.evaluate((el) => (el as HTMLElement).innerText.replace(/\s+/g, " ").trim());
-    expect(visible).toBe("Powered by Shri Pro Craft");
+    expect(visible).toBe("Shri Pro Craft");
     // The copyright row is a separate row above the credit.
     const footer = page.getByRole("contentinfo");
-    await expect(footer).toContainText("Mithren Agro Pvt. Ltd.");
+    await expect(footer).toContainText("Crafted & Engineered by Shri Pro Craft");
+    await expect(footer).toContainText("Mithren Agro is owned and operated by Mithren Agro.");
+    await expect(footer).not.toContainText("Pvt. Ltd.");
     const copyright = await footer.getByText(/All rights reserved/).boundingBox();
     const creditBox = await link.boundingBox();
     expect(creditBox!.y).toBeGreaterThanOrEqual(copyright!.y + copyright!.height);

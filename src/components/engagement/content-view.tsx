@@ -13,7 +13,7 @@ import { Input, Textarea } from "@/components/ui/input";
 import { contentApi } from "@/lib/api/admin";
 import { errorMessage } from "@/lib/api/client";
 import { useApi } from "@/lib/api/hooks";
-import type { Announcement, Contact, Content, Faq, HomepageSection, Policy } from "@/lib/api/types";
+import type { Announcement, Contact, Content, Faq, HomepageSection, Policy, StorefrontText } from "@/lib/api/types";
 import { istDay, liveScheduleState } from "@/lib/dates";
 import { formatDate, formatDateTime } from "@/lib/format";
 
@@ -40,8 +40,11 @@ export function ContentView() {
   const content = useApi(() => contentApi.get(), []);
   return (
     <>
-      <PageHeader title="Content" description="Homepage sections, policy pages, FAQs, contact details and announcements for the storefront." />
-      <RecordedOnlyNotice>Content is saved to the marketplace but the storefront doesn&apos;t read it yet (Q-CMS): publishing a page or enabling an announcement doesn&apos;t change what customers see.</RecordedOnlyNotice>
+      <PageHeader title="Content" description="Site pages, FAQs, contact details, storefront text and announcements for the storefront." />
+      <InlineAlert tone="info" title="Live on the storefront within about a minute" className="mb-3">
+        Published site pages, FAQs (in this order), contact details, storefront text and running announcements show on the Customer App. Anything left blank or unpublished shows the storefront&apos;s built-in text.
+      </InlineAlert>
+      <RecordedOnlyNotice>Homepage sections are saved but the storefront doesn&apos;t read them yet (Q-CMS).</RecordedOnlyNotice>
       <ApiView state={content} label="Loading content…">
         {(data) => (
           <Tabs defaultValue="homepage">
@@ -50,12 +53,14 @@ export function ContentView() {
               <TabsTrigger value="policies">Site pages</TabsTrigger>
               <TabsTrigger value="faqs">FAQs</TabsTrigger>
               <TabsTrigger value="contact">Contact details</TabsTrigger>
+              <TabsTrigger value="text">Storefront text</TabsTrigger>
               <TabsTrigger value="announcements">Announcements</TabsTrigger>
             </TabsList>
             <TabsContent value="homepage"><HomepageTab content={data} reload={content.reload} /></TabsContent>
             <TabsContent value="policies"><PoliciesTab content={data} reload={content.reload} /></TabsContent>
             <TabsContent value="faqs"><FaqTab content={data} reload={content.reload} /></TabsContent>
             <TabsContent value="contact"><ContactTab key={JSON.stringify(data.contact)} contact={data.contact} reload={content.reload} /></TabsContent>
+            <TabsContent value="text"><StorefrontTextTab key={JSON.stringify(data.storefront_text)} text={data.storefront_text} reload={content.reload} /></TabsContent>
             <TabsContent value="announcements"><AnnouncementsTab content={data} reload={content.reload} /></TabsContent>
           </Tabs>
         )}
@@ -247,18 +252,21 @@ function PolicyEditor({ slug, initialTitle, initialBody, state, onSave, onCancel
 }
 
 function FaqTab({ content, reload }: TabProps) {
-  const { attempt, toast, confirm, confirmDialog } = useAdmin();
+  const { act, attempt, toast, confirm, confirmDialog } = useAdmin();
   const [editing, setEditing] = React.useState<Faq | "new" | null>(null);
+  const faqs = [...content.faqs].sort((a, b) => a.position - b.position);
   return (
-    <Card title="FAQs" actions={<Button onClick={() => setEditing("new")}><Plus aria-hidden="true" />Add FAQ</Button>}>
+    <Card title="FAQs" description="Shown on the storefront's Help & support page in this order." actions={<Button onClick={() => setEditing("new")}><Plus aria-hidden="true" />Add FAQ</Button>}>
       {content.faqs.length ? (
         <ul className="divide-y divide-border rounded-xl border border-border">
-          {content.faqs.map((f) => (
+          {faqs.map((f, i) => (
             <li key={f.id} className="flex items-start gap-3 px-4 py-3">
               <div className="min-w-0 flex-1">
                 <p className="font-medium">{f.question}</p>
                 <p className="mt-0.5 text-sm text-muted-foreground">{f.answer}</p>
               </div>
+              <Button size="icon-sm" variant="ghost" disabled={i === 0} onClick={() => act(() => contentApi.moveFaq(f.id, "up"), "FAQ moved up.", reload)} aria-label={`Move FAQ up: ${f.question}`}><ArrowUp /></Button>
+              <Button size="icon-sm" variant="ghost" disabled={i === faqs.length - 1} onClick={() => act(() => contentApi.moveFaq(f.id, "down"), "FAQ moved down.", reload)} aria-label={`Move FAQ down: ${f.question}`}><ArrowDown /></Button>
               <Button size="icon-sm" variant="ghost" onClick={() => setEditing(f)} aria-label={`Edit FAQ: ${f.question}`}><Pencil /></Button>
               <Button
                 size="icon-sm"
@@ -305,7 +313,7 @@ function FaqTab({ content, reload }: TabProps) {
 
 function ContactTab({ contact, reload }: { contact: Contact; reload: () => void }) {
   const { toast } = useAdmin();
-  const [form, setForm] = React.useState({ email: contact.support_email ?? "", phone: contact.support_phone ?? "", address: contact.address ?? "", hours: contact.hours ?? "" });
+  const [form, setForm] = React.useState({ email: contact.support_email ?? "", phone: contact.support_phone ?? "", whatsapp: contact.whatsapp ?? "", address: contact.address ?? "", hours: contact.hours ?? "" });
   const [errors, setErrors] = React.useState<Partial<Record<keyof typeof form, string>>>({});
   const [formError, setFormError] = React.useState<string | null>(null);
   const [saving, setSaving] = React.useState(false);
@@ -319,12 +327,13 @@ function ContactTab({ contact, reload }: { contact: Contact; reload: () => void 
     const next = {
       email: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim()) ? undefined : "Enter a valid email address.",
       phone: /^\+?[0-9][0-9\s-]{7,16}$/.test(form.phone.trim()) ? undefined : "Enter a valid phone number, e.g. +91 90000 00000.",
+      whatsapp: !form.whatsapp.trim() || /^[1-9][0-9]{9,14}$/.test(form.whatsapp.replace(/[\s()+-]/g, "")) ? undefined : "Enter the number with its country code, e.g. 91 98765 43210.",
     };
     setErrors(next);
     if (Object.values(next).some(Boolean)) return;
     setSaving(true);
     try {
-      await contentApi.saveContact({ support_email: form.email.trim(), support_phone: form.phone.trim(), address: form.address.trim() || null, hours: form.hours.trim() || null });
+      await contentApi.saveContact({ support_email: form.email.trim(), support_phone: form.phone.trim(), whatsapp: form.whatsapp.trim() || null, address: form.address.trim() || null, hours: form.hours.trim() || null });
       toast.success("Contact details saved as a new version.");
       setFormError(null);
       reload();
@@ -335,10 +344,11 @@ function ContactTab({ contact, reload }: { contact: Contact; reload: () => void 
     }
   };
   return (
-    <Card title="Contact details" description="The contact platform setting (also editable under Settings).">
+    <Card title="Contact details" description="Shown on the storefront's Contact us card. The contact platform setting (email and phone are also editable under Settings).">
       <form onSubmit={submit} noValidate className="grid max-w-2xl gap-4 sm:grid-cols-2">
         <Field label="Support email" required error={errors.email}><Input type="email" value={form.email} onChange={set("email")} placeholder="support@yourdomain.com" /></Field>
         <Field label="Support phone" required error={errors.phone}><Input type="tel" value={form.phone} onChange={set("phone")} placeholder="+91 98765 43210" /></Field>
+        <Field label="WhatsApp number" error={errors.whatsapp} hint="Optional. With country code; adds a Chat on WhatsApp button."><Input type="tel" value={form.whatsapp} onChange={set("whatsapp")} placeholder="91 98765 43210" /></Field>
         <Field label="Address" className="sm:col-span-2" hint="Optional."><Textarea value={form.address} onChange={set("address")} maxLength={300} className="min-h-16" placeholder="Street, area, city and PIN code" /></Field>
         <Field label="Support hours" className="sm:col-span-2" hint="Optional."><Input value={form.hours} onChange={set("hours")} maxLength={120} placeholder="e.g. Mon–Sat, 08:00–20:00 IST" /></Field>
         {formError && <div className="sm:col-span-2"><InlineAlert tone="danger" title="Not saved">{formError}</InlineAlert></div>}
@@ -348,11 +358,81 @@ function ContactTab({ contact, reload }: { contact: Contact; reload: () => void 
   );
 }
 
+const TEXT_FIELDS: { key: keyof StorefrontText; label: string; max: number; hint: string; placeholder: string }[] = [
+  { key: "announcement_bar", label: "Announcement strip", max: 160, hint: "The thin strip at the top of every page. A running announcement replaces it while it runs.", placeholder: "Produce, pantry staples, farm supplies and apparel from independent sellers." },
+  { key: "footer_about", label: "Footer: About Mithren Agro", max: 400, hint: "The short paragraph under the logo in the footer.", placeholder: "A marketplace connecting farms, fresh produce and communities…" },
+  { key: "support_intro", label: "Help & support: intro", max: 300, hint: "The line under the Help & support heading.", placeholder: "Answers about orders, tracking, addresses and your account." },
+  { key: "contact_intro", label: "Help & support: Contact us text", max: 300, hint: "The text on the Contact us card, above the email address.", placeholder: "Can’t find your answer? Email our customer support team…" },
+];
+
+function StorefrontTextTab({ text, reload }: { text: StorefrontText; reload: () => void }) {
+  const { toast } = useAdmin();
+  const [form, setForm] = React.useState<Record<keyof StorefrontText, string>>(() => ({
+    announcement_bar: text.announcement_bar ?? "",
+    footer_about: text.footer_about ?? "",
+    support_intro: text.support_intro ?? "",
+    contact_intro: text.contact_intro ?? "",
+  }));
+  const [preview, setPreview] = React.useState(false);
+  const [failure, setFailure] = React.useState<string | null>(null);
+  const [saving, setSaving] = React.useState(false);
+  const changed = TEXT_FIELDS.some((f) => form[f.key].trim() !== (text[f.key] ?? ""));
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (saving || !changed) return;
+    setSaving(true);
+    try {
+      await contentApi.saveStorefrontText({
+        announcement_bar: form.announcement_bar.trim() || null,
+        footer_about: form.footer_about.trim() || null,
+        support_intro: form.support_intro.trim() || null,
+        contact_intro: form.contact_intro.trim() || null,
+      });
+      toast.success("Storefront text saved. It shows on the storefront within about a minute.");
+      setFailure(null);
+      reload();
+    } catch (error) {
+      setFailure(errorMessage(error));
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <Card title="Storefront text" description="Short texts on the Customer App. Leave a field blank to show the storefront's built-in text (shown greyed as the placeholder).">
+      <div className="mb-4 flex gap-2">
+        <Button size="sm" variant={preview ? "outline" : "secondary"} onClick={() => setPreview(false)} aria-pressed={!preview}><Pencil aria-hidden="true" />Edit</Button>
+        <Button size="sm" variant={preview ? "secondary" : "outline"} onClick={() => setPreview(true)} aria-pressed={preview}><Eye aria-hidden="true" />Preview</Button>
+      </div>
+      {preview ? (
+        <dl className="grid max-w-2xl gap-3 rounded-2xl border border-border bg-white px-5 py-4" aria-label="Preview">
+          <p className="text-xs font-medium text-info">Preview (not saved)</p>
+          {TEXT_FIELDS.map((f) => (
+            <div key={f.key}>
+              <dt className="text-xs font-medium text-muted-foreground">{f.label}</dt>
+              <dd className="mt-0.5 text-sm">{form[f.key].trim() || <span className="text-muted-foreground italic">Built-in text: {f.placeholder}</span>}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : (
+        <form id="storefront-text" onSubmit={submit} noValidate className="grid max-w-2xl gap-4">
+          {TEXT_FIELDS.map((f) => (
+            <Field key={f.key} label={f.label} hint={`${f.hint} ${form[f.key].trim().length}/${f.max}`}>
+              <Textarea value={form[f.key]} onChange={(e) => { setForm((v) => ({ ...v, [f.key]: e.target.value })); setFailure(null); }} maxLength={f.max} className="min-h-16" placeholder={f.placeholder} />
+            </Field>
+          ))}
+        </form>
+      )}
+      {failure && <div className="mt-4 max-w-2xl"><InlineAlert tone="danger" title="Not saved">{failure}</InlineAlert></div>}
+      <div className="mt-4"><Button type="submit" form="storefront-text" loading={saving} disabled={!changed || preview}>Save storefront text</Button></div>
+    </Card>
+  );
+}
+
 function AnnouncementsTab({ content, reload }: TabProps) {
   const { act, toast } = useAdmin();
   const [editing, setEditing] = React.useState<Announcement | "new" | null>(null);
   return (
-    <Card title="Announcements" description="Short messages for the storefront announcement bar." actions={<Button onClick={() => setEditing("new")}><Plus aria-hidden="true" />New announcement</Button>}>
+    <Card title="Announcements" description="Short dated messages. While one is enabled and running, it replaces the storefront's announcement strip." actions={<Button onClick={() => setEditing("new")}><Plus aria-hidden="true" />New announcement</Button>}>
       {content.announcements.length ? (
         <ul className="divide-y divide-border rounded-xl border border-border">
           {content.announcements.map((a) => (

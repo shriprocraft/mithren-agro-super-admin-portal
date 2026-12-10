@@ -22,3 +22,13 @@ export const brandAssets = {
 } as const;
 
 export const developerCredit = { label: "Shri Pro Craft", href: "https://shriprocraft.com/" } as const;
+
+/** The footer's closing lines, word for word as approved (the year is part of the approved text). */
+export const footerCredit = {
+  copyright: "© 2026 Mithren Agro. All rights reserved.",
+  ownership: "Mithren Agro is owned and operated by Mithren Agro.",
+  craftedBy: "Crafted & Engineered by",
+  developer: developerCredit.label,
+  href: developerCredit.href,
+  services: "Application Development · Technology Infrastructure · Maintenance",
+} as const;

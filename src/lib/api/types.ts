@@ -432,6 +432,8 @@ export interface Contact {
   support_phone: string | null;
   address: string | null;
   hours: string | null;
+  /** WhatsApp number with country code, digits only (919876543210); null: no WhatsApp button. */
+  whatsapp?: string | null;
 }
 
 export interface SettingOption {
@@ -457,6 +459,7 @@ export interface ContactInput {
   support_phone: string;
   address?: string | null;
   hours?: string | null;
+  whatsapp?: string | null;
 }
 
 // ---------------------------------------------------------------- reports
@@ -783,11 +786,20 @@ export interface Announcement {
   enabled: boolean;
 }
 
+/** Short storefront texts; null: the Customer App shows its built-in text. */
+export interface StorefrontText {
+  announcement_bar: string | null;
+  footer_about: string | null;
+  support_intro: string | null;
+  contact_intro: string | null;
+}
+
 export interface Content {
   homepage_sections: HomepageSection[];
   policies: Policy[];
   faqs: Faq[];
   announcements: Announcement[];
   contact: Contact;
+  storefront_text: StorefrontText;
   enforced: false;
 }
