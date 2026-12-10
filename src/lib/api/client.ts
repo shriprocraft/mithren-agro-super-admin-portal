@@ -21,6 +21,19 @@ const PREFIX = "/api/v1/admin";
 
 export const apiConfigured = API_BASE_URL.length > 0;
 
+// A development tunnel (ngrok) shows browsers an HTML warning page unless this header is sent. It goes to ngrok
+// hosts only: the production API's CORS policy doesn't allow it, so sending it there fails every preflight.
+const NGROK_HOSTS = [".ngrok-free.dev", ".ngrok-free.app", ".ngrok.dev", ".ngrok.app", ".ngrok.io"];
+const TUNNEL_HEADERS: Record<string, string> = (() => {
+  try {
+    const host = new URL(API_BASE_URL).hostname;
+    const tunnel: Record<string, string> = { "ngrok-skip-browser-warning": "1" };
+    return NGROK_HOSTS.some((suffix) => host.endsWith(suffix)) ? tunnel : {};
+  } catch {
+    return {};
+  }
+})();
+
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -84,11 +97,7 @@ interface RequestOptions {
 async function send(path: string, options: RequestOptions): Promise<Response> {
   if (!apiConfigured) throw new ApiError(0, "not_configured", "The admin API address isn't configured (NEXT_PUBLIC_ADMIN_API_URL).");
   const method = options.method ?? "GET";
-  const headers: Record<string, string> = {
-    Accept: "application/json",
-    // The development tunnel (ngrok) shows an HTML warning page to browsers without this header.
-    "ngrok-skip-browser-warning": "1",
-  };
+  const headers: Record<string, string> = { Accept: "application/json", ...TUNNEL_HEADERS };
   if (options.body !== undefined) headers["Content-Type"] = "application/json";
   if (WRITE_METHODS.has(method) && csrfToken) headers["X-CSRF-Token"] = csrfToken;
   let response: Response;

@@ -24,6 +24,14 @@ describe("admin API client", () => {
     vi.unstubAllGlobals();
   });
 
+  it("sends the ngrok header to ngrok tunnels only, never to the production API", async () => {
+    fetchMock.mockImplementation(() => Promise.resolve(json(200, { ok: true })));
+    await (await loadClient("https://api.example.com")).api.get("/auth/me");
+    expect((fetchMock.mock.calls.at(-1)![1]?.headers as Record<string, string>)["ngrok-skip-browser-warning"]).toBeUndefined();
+    await (await loadClient("https://abc.ngrok-free.app")).api.get("/auth/me");
+    expect((fetchMock.mock.calls.at(-1)![1]?.headers as Record<string, string>)["ngrok-skip-browser-warning"]).toBe("1");
+  });
+
   it("never doubles the API path when the configured address already ends in /api/v1", async () => {
     for (const base of ["https://api.example.com/api/v1", "https://api.example.com/api/v1/", "https://api.example.com/api/v1/admin"]) {
       const client = await loadClient(base);
