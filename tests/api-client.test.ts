@@ -24,6 +24,16 @@ describe("admin API client", () => {
     vi.unstubAllGlobals();
   });
 
+  it("never doubles the API path when the configured address already ends in /api/v1", async () => {
+    for (const base of ["https://api.example.com/api/v1", "https://api.example.com/api/v1/", "https://api.example.com/api/v1/admin"]) {
+      const client = await loadClient(base);
+      expect(client.API_BASE_URL).toBe("https://api.example.com");
+      fetchMock.mockImplementation(() => Promise.resolve(json(200, { ok: true })));
+      await client.api.get("/auth/me");
+      expect(fetchMock.mock.calls.at(-1)![0]).toBe("https://api.example.com/api/v1/admin/auth/me");
+    }
+  });
+
   it("sends the session cookie on every call and the CSRF token only on writes", async () => {
     const client = await loadClient();
     client.setCsrfToken("csrf-123");

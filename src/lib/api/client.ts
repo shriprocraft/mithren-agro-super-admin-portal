@@ -11,8 +11,12 @@
  */
 
 const RAW_BASE = process.env.NEXT_PUBLIC_ADMIN_API_URL ?? "";
-/** The backend origin, without a trailing slash, e.g. https://api.example.com. Empty when not configured. */
-export const API_BASE_URL = RAW_BASE.trim().replace(/\/+$/, "");
+/**
+ * The backend origin, without a trailing slash, e.g. https://api.example.com. Empty when not configured.
+ * A value that already ends in the API path (https://api.example.com/api/v1 or …/api/v1/admin) is cut back to
+ * the origin, so the path is never doubled (…/api/v1/api/v1/admin, which answers 404).
+ */
+export const API_BASE_URL = RAW_BASE.trim().replace(/\/+$/, "").replace(/\/api\/v1(\/admin)?$/, "");
 const PREFIX = "/api/v1/admin";
 
 export const apiConfigured = API_BASE_URL.length > 0;
