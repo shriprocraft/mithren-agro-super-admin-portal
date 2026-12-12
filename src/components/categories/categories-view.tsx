@@ -39,13 +39,13 @@ export function CategoriesView() {
     if (c.status === "active") {
       confirm({
         title: `Deactivate “${c.name}”?`,
-        description: "The category stops showing on the storefront.",
+        description: "The category, and everything in it, stops showing on the Customer App: menus, search, filters and product pages.",
         confirmLabel: "Deactivate category",
         tone: "danger",
         details:
           c.linked_products || c.linked_bundles ? (
             <InlineAlert tone="warning" title={`${c.linked_products} product(s) and ${c.linked_bundles} bundle(s) are linked to this category`}>
-              Their own approval and listing are not changed. What deactivation should do to linked products is not specified yet (Q-CATEGORY).
+              While the category is inactive, these products and combo boxes are hidden from the storefront too, including their search results and product pages. Their own approval and listing are not changed, so reactivating the category brings them back.
             </InlineAlert>
           ) : (
             <InlineAlert tone="info">No products or bundles are linked to this category.</InlineAlert>
